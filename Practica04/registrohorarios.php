@@ -1,15 +1,43 @@
+<?php
+/**
+ * MecaGest - Página principal (protegida).
+ * Solo se muestra si existe una sesión válida; si no, requerir_login() redirige a login.php
+ */
+
+require_once __DIR__ . '/includes/seguridad.php';
+
+requerir_login();
+sin_cache();
+$csrf = token_csrf();
+?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
     <title>MecaGest: Formulario de Registro de Nuevos Usuarios</title>
     <link rel="stylesheet" href="styless/stylemeca.css">
+    <link rel="stylesheet" href="styless/sesion.css">
     <script src="domicilios.js" defer></script>
     <script src="registroscript.js" defer>
      </script>
 </head>
 <body>
+
+    <!-- Barra de sesión: usuario autenticado y botón para cerrar sesión -->
+    <div class="user-bar">
+        <span>
+            👤 Sesión iniciada como <strong><?= e($_SESSION['nombre']) ?></strong>
+            <span class="user-meta">
+                (<?= e($_SESSION['usuario']) ?>)
+            </span>
+        </span>
+        <form method="post" action="logout.php">
+            <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+            <button type="submit" class="btn-logout">Cerrar sesión</button>
+        </form>
+    </div>
 
     <!-- Controles del menú (solo CSS, sin JavaScript) -->
     <input type="radio" name="menu" id="tab-registro" class="tab-radio" checked>

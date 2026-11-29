@@ -1,0 +1,47 @@
+/* MecaGest - Barra de sesión mostrada en la página principal (registrohorarios.php) */
+.user-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 1.2rem;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-size: 0.9rem;
+  color: #e4e9ed;
+  background: #151a1f;
+  border-bottom: 1px solid #313b45;
+}
+
+.user-bar strong {
+  color: #fff;
+}
+
+.user-bar .user-meta {
+  color: #8f9aa5;
+  font-size: 0.8rem;
+  margin-left: 0.5rem;
+}
+
+.user-bar form {
+  margin: 0;
+}
+
+.btn-logout {
+  padding: 0.4rem 0.95rem;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: #fff;
+  background: transparent;
+  border: 1.5px solid #ff6b1a;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-logout:hover,
+.btn-logout:focus-visible {
+  background: #ff6b1a;
+  outline: none;
+}
