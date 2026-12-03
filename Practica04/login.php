@@ -3,11 +3,13 @@
  * MecaGest - Lógica del inicio de sesión (solo PHP, sin HTML).
  *
  * El diseño del login está en login.html; su formulario se envía aquí (POST).
- * Este archivo compara el usuario y la contraseña con includes/usuarios.php y:
+ * Este archivo busca el usuario en la tabla "usuarios" de la base de datos (MySQL de XAMPP) y:
  *   - si son correctos, crea la sesión y envía a registrohorarios.html
  *   - si no, regresa a login.html?error=<código> para que la página muestre el mensaje
  */
 require_once __DIR__ . '/includes/seguridad.php';
+require_once __DIR__ . '/includes/permisos.php';
+require_once __DIR__ . '/includes/conexion.php';
 
 iniciar_sesion();
 sin_cache();
@@ -30,7 +32,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     ir_a('login.html');
 }
 
-$usuarios   = require __DIR__ . '/includes/usuarios.php';
 $usuario    = trim($_POST['usuario'] ?? '');
 $contrasena = $_POST['contrasena'] ?? '';
 
@@ -54,11 +55,28 @@ if ($usuario === '' || $contrasena === '') {
     ir_a('login.html?error=vacios');
 }
 
-// 4. Datos correctos: se crea la sesión.
-if (isset($usuarios[$usuario]) && password_verify($contrasena, $usuarios[$usuario]['password'])) {
+// 4. Se busca el usuario en la base de datos (consulta preparada: evita inyección SQL).
+try {
+    $consulta = conexion()->prepare(
+        'SELECT usuario, nombre, rol, password FROM usuarios WHERE usuario = ? AND activo = 1 LIMIT 1'
+    );
+    $consulta->execute([$usuario]);
+    $registro = $consulta->fetch();
+} catch (PDOException $e) {
+    ir_a('login.html?error=bd');
+}
+
+// Si el usuario no existe se compara contra un hash falso, para que la respuesta
+// tarde lo mismo y no se pueda adivinar qué usuarios existen.
+$hash = $registro['password'] ?? '$2y$10$jvy1gEDgaqj7SGBh48FwGuLdBwMGfQWW4rh98i5TG1PLhfMundoEG';
+$valida = password_verify($contrasena, $hash) && $registro && apartados_de($registro['rol']);
+
+// 5. Datos correctos: se crea la sesión con el perfil (rol) del usuario.
+if ($valida) {
     session_regenerate_id(true); // nuevo ID de sesión para evitar robo de sesión
-    $_SESSION['usuario']           = $usuario;
-    $_SESSION['nombre']            = $usuarios[$usuario]['nombre'];
+    $_SESSION['usuario']           = $registro['usuario'];
+    $_SESSION['nombre']            = $registro['nombre'];
+    $_SESSION['rol']               = $registro['rol'];
     $_SESSION['ultimo_movimiento'] = time();
     $_SESSION['intentos']          = 0;
     $_SESSION['bloqueado_hasta']   = 0;
@@ -66,7 +84,7 @@ if (isset($usuarios[$usuario]) && password_verify($contrasena, $usuarios[$usuari
     ir_a('registrohorarios.html');
 }
 
-// 5. Datos incorrectos: mismo mensaje siempre, para no revelar qué usuarios existen.
+// 6. Datos incorrectos: mismo mensaje siempre, para no revelar qué usuarios existen.
 $_SESSION['intentos']++;
 if ($_SESSION['intentos'] >= MAX_INTENTOS) {
     $_SESSION['bloqueado_hasta'] = time() + TIEMPO_BLOQUEO;

@@ -1,7 +1,7 @@
 # Manual del Login de MecaGest (Práctica 04)
 
 **Alumno:** Felix Alain Tesillos Torres
-**Tecnología:** PHP (sin base de datos)
+**Tecnología:** PHP + base de datos MySQL/MariaDB (XAMPP)
 
 Este manual explica cómo funciona el inicio de sesión que protege la página principal
 `registrohorarios.html`.
@@ -14,7 +14,29 @@ Este manual explica cómo funciona el inicio de sesión que protege la página p
 - **PHP solo se usa para la funcionalidad del login**: revisar usuario/contraseña, crear y
   cerrar la sesión. Los archivos PHP no tienen diseño (no imprimen HTML).
 - Se agregó un botón **Cerrar sesión** en `registrohorarios.html`.
-- Los usuarios se guardan en un **archivo PHP** (`includes/usuarios.php`), no en una base de datos.
+- Los usuarios, las solicitudes de registro, las herramientas pedidas y los datos de
+  "Mi Cuenta" se guardan en la **base de datos `mecagest`** (MySQL de XAMPP).
+- Hay **3 perfiles**: administrador, gerente y cliente. Cada uno ve **solo sus apartados**.
+
+**Usuarios de prueba**
+
+| Usuario | Contraseña | Perfil |
+|---------|------------|--------|
+| `admin` | `alain_2007` | Administrador |
+| `cliente` | `alain_5007` | Cliente |
+| `gerente` | `alain_3007` | Gerente |
+
+**Apartados por perfil** (se definen en `includes/permisos.php`)
+
+| Apartado | Administrador | Gerente | Cliente |
+|----------|:---:|:---:|:---:|
+| 📝 Registro de nuevos usuarios | ✅ | ❌ | ❌ |
+| 📅 Mis Citas / 🕒 Agendar Cita | ✅ | ✅ | ✅ |
+| 🔧 Herramientas (pedir herramienta) | ✅ | ✅ | ❌ |
+| 👤 Mi Cuenta / ⚙️ Ajustes | ✅ | ✅ | ✅ |
+
+> El cliente **no puede pedir herramientas**: no ve el apartado y, aunque intentara
+> mandar la petición desde la consola del navegador, `herramientas.php` la rechaza (403).
 
 **Flujo**
 
@@ -41,13 +63,21 @@ index.html ──► login.html ──(formulario POST)──► login.php
 | `index.html` | Diseño | Redirige al login cuando se abre la carpeta. |
 | `login.html` | Diseño | Pantalla de inicio de sesión (formulario). |
 | `registrohorarios.html` | Diseño | Página principal; solo se muestra con sesión iniciada. |
-| `login.php` | Lógica | Recibe el formulario y revisa el usuario y la contraseña. |
-| `sesion.php` | Lógica | Responde en JSON si hay sesión, el nombre del usuario y el token CSRF. |
+| `login.php` | Lógica | Recibe el formulario y revisa el usuario y la contraseña en la base de datos. |
+| `sesion.php` | Lógica | Responde en JSON si hay sesión, el nombre, el perfil, sus apartados y el token CSRF. |
 | `logout.php` | Lógica | Cierra la sesión. |
-| `includes/usuarios.php` | Lógica | Lista de usuarios permitidos con su contraseña cifrada. |
+| `registro.php` | Lógica | Guarda las solicitudes del formulario "Registro" (solo administrador). |
+| `herramientas.php` | Lógica | Guarda y lista las herramientas pedidas (solo administrador y gerente). |
+| `cuenta.php` | Lógica | Guarda la foto, el RFC y la constancia fiscal de cada usuario. |
+| `includes/conexion.php` | Lógica | Datos de conexión a MySQL (servidor, usuario `root`, base `mecagest`). |
+| `includes/permisos.php` | Lógica | Perfiles y los apartados que puede usar cada uno. |
+| `includes/api.php` | Lógica | Funciones comunes: revisar sesión, permiso y token CSRF; guardar archivos. |
 | `includes/seguridad.php` | Lógica | Funciones de seguridad que usan los archivos PHP. |
+| `database/mecagest.sql` | Base de datos | Crea la base `mecagest`, sus tablas y los 3 usuarios de prueba. |
+| `uploads/` | Archivos | Fotos, códigos QR y constancias subidas (protegida con `.htaccess`). |
 | `login.js` | Script | Muestra los mensajes, pide el token CSRF, "Mostrar contraseña" y Bloq Mayús. |
-| `sesion.js` | Script | Protege `registrohorarios.html`: si no hay sesión, regresa al login. |
+| `sesion.js` | Script | Protege `registrohorarios.html` y deja solo los apartados del perfil. |
+| `registroscript.js` | Script | Funcionalidad de los apartados; guarda los datos llamando a los archivos PHP. |
 | `styless/login.css` | Estilo | Diseño de la pantalla de login. |
 | `styless/sesion.css` | Estilo | Barra superior con el usuario y "Cerrar sesión". |
 
@@ -55,8 +85,17 @@ index.html ──► login.html ──(formulario POST)──► login.php
 
 ## 3. Cómo ejecutarlo
 
-**Con XAMPP:** copia la carpeta `Practica04` en `C:\xampp\htdocs\`, inicia Apache y abre
-`http://localhost/Practica04/` (Apache usa el puerto 80, por eso no lleva `:8000`).
+**Con XAMPP:**
+
+1. Copia la carpeta `Practica04` en `C:\xampp\htdocs\`.
+2. En el panel de XAMPP inicia **Apache** y **MySQL**.
+3. Abre `http://localhost/phpmyadmin`, pestaña **Importar**, elige `database/mecagest.sql`
+   y pulsa **Importar** (crea la base `mecagest` con sus tablas y usuarios).
+4. Abre `http://localhost/Practica04/` (Apache usa el puerto 80, por eso no lleva `:8000`).
+
+> Si le pusiste contraseña al usuario `root` de MySQL, escríbela en `includes/conexion.php`
+> (`DB_CONTRASENA`). Si MySQL está apagado, el login muestra
+> "No se pudo conectar con la base de datos".
 
 En lugar de copiarla, se puede crear un **enlace** para que Apache use la carpeta del
 repositorio y los cambios se vean al instante:
@@ -65,7 +104,7 @@ repositorio y los cambios se vean al instante:
 New-Item -ItemType Junction -Path C:\xampp\htdocs\Practica04 -Target "<ruta del repositorio>\Practica04"
 ```
 
-**Con PHP instalado:** desde la carpeta `Practica04`:
+**Con PHP instalado** (MySQL debe estar iniciado y la base importada): desde la carpeta `Practica04`:
 
 ```powershell
 php -S localhost:8000
@@ -81,43 +120,51 @@ y abre `http://localhost:8000/`.
 
 ## 4. Cómo agregar o cambiar un usuario
 
-Las contraseñas no se escriben tal cual en el código; se guarda su **hash** (un cifrado que
-no se puede revertir).
+Los usuarios están en la tabla **`usuarios`** de la base `mecagest`. Las contraseñas no se
+guardan tal cual; se guarda su **hash** (un cifrado que no se puede revertir).
 
-1. Genera el hash de la contraseña en la terminal:
+1. Genera el hash de la contraseña en la terminal (en XAMPP: `C:\xampp\php\php.exe`):
 
    ```powershell
    php -r "echo password_hash('MiContraseña123', PASSWORD_DEFAULT);"
    ```
 
-2. Copia el resultado (empieza con `$2y$`) y agrégalo en `includes/usuarios.php`:
+2. En phpMyAdmin, pestaña **SQL** de la base `mecagest`, ejecuta (el rol puede ser
+   `admin`, `gerente` o `cliente`):
 
-   ```php
-   return [
-       'admin' => [
-           'nombre'   => 'Administrador MecaGest',
-           'password' => '$2y$12$....',
-       ],
-       'jperez' => [
-           'nombre'   => 'Juan Pérez',
-           'password' => '$2y$12$....',
-       ],
-   ];
+   ```sql
+   INSERT INTO usuarios (usuario, nombre, rol, password)
+   VALUES ('jperez', 'Juan Pérez', 'cliente', '$2y$10$....');
    ```
 
-> La llave (`'admin'`, `'jperez'`) es el nombre de usuario con el que se inicia sesión.
+   Para cambiar una contraseña:
+
+   ```sql
+   UPDATE usuarios SET password = '$2y$10$....' WHERE usuario = 'admin';
+   ```
+
+> Para quitarle el acceso a alguien sin borrarlo: `UPDATE usuarios SET activo = 0 WHERE usuario = 'jperez';`
+
+### Tablas de la base de datos
+
+| Tabla | Qué guarda |
+|-------|------------|
+| `usuarios` | Usuario, nombre, perfil (`rol`) y hash de la contraseña. |
+| `solicitudes_registro` | Lo capturado en "Registro" (contraseña con hash, estatus `pendiente`). |
+| `herramientas_solicitadas` | Cada herramienta o refacción pedida, la cantidad y quién la pidió. |
+| `cuentas` | RFC, foto de perfil y constancia fiscal de cada usuario. |
 
 ---
 
 ## 5. Explicación de cada parte
 
-### 5.1 `includes/usuarios.php`
-Devuelve un arreglo (`return [...]`) con los usuarios. Cada usuario tiene:
-- `nombre`: el nombre que se muestra en la barra superior.
-- `password`: el hash de su contraseña.
-
-Como es un archivo `.php`, si alguien lo abre en el navegador no ve nada: PHP lo ejecuta y
-no imprime el contenido.
+### 5.1 `includes/conexion.php` y `includes/permisos.php`
+- `conexion.php` abre la conexión con **PDO** a MySQL (`localhost`, usuario `root`, sin
+  contraseña, base `mecagest`). Todas las consultas son **preparadas** (con `?`), así no
+  hay inyección SQL.
+- `permisos.php` tiene la lista `PERFILES`: para cada rol, su nombre y sus apartados.
+  Es la única lista de permisos: la usan `sesion.php` (para la vista) y los archivos PHP
+  que guardan datos (para impedir lo que el perfil no tiene permitido).
 
 ### 5.2 `includes/seguridad.php`
 Aquí están las funciones que se reutilizan en `login.php`, `sesion.php` y `logout.php`.
@@ -149,10 +196,12 @@ Aquí están las funciones que se reutilizan en `login.php`, `sesion.php` y `log
    1. **Token CSRF** correcto → si no, `error=csrf` (“El formulario caducó”).
    2. **¿Está bloqueado?** → si hubo 5 fallos, `error=bloqueado&min=N`.
    3. **Campos vacíos** → `error=vacios`.
-   4. **¿El usuario existe y la contraseña coincide?** Se usa `password_verify()`, que compara
-      la contraseña escrita con el hash guardado.
+   4. **¿El usuario existe (y está activo) y la contraseña coincide?** Se busca en la tabla
+      `usuarios` y se usa `password_verify()`, que compara la contraseña escrita con el hash.
+      Si MySQL no responde, regresa con `error=bd`.
       - Si es correcto: `session_regenerate_id(true)` cambia el ID de la sesión (evita el robo
-        de sesión), guarda el usuario y su nombre en `$_SESSION` y redirige a `registrohorarios.html`.
+        de sesión), guarda el usuario, su nombre y su **rol** en `$_SESSION` y redirige a
+        `registrohorarios.html`.
    5. **Si es incorrecto**: suma un intento fallido y regresa con `error=credenciales`
       (“Usuario o contraseña incorrectos”), siempre el mismo mensaje para no revelar si el usuario existe.
 
@@ -161,7 +210,9 @@ Las páginas HTML no pueden leer `$_SESSION`, así que le preguntan a este archi
 Responde, por ejemplo:
 
 ```json
-{ "estado": "ok", "usuario": "admin", "nombre": "Administrador MecaGest", "csrf": "9f3c..." }
+{ "estado": "ok", "usuario": "gerente", "nombre": "Gerente MecaGest", "rol": "gerente",
+  "perfil": "Gerente", "apartados": ["citas", "agendar", "herramientas", "cuenta", "ajustes"],
+  "csrf": "9f3c..." }
 ```
 
 Si no hay sesión, `estado` es `requerida` o `inactividad` y no se envía el nombre.
@@ -181,8 +232,13 @@ Si no hay sesión, `estado` es `requerida` o `inactividad` y no se envía el nom
 1. Una barra arriba con el nombre del usuario y el botón **Cerrar sesión** (formulario a `logout.php`).
 2. El script `sesion.js`, que al cargar pregunta a `sesion.php` si hay sesión:
    - **No hay sesión** o expiró → regresa a `login.html?motivo=requerida` (o `inactividad`).
-   - **Sí hay sesión** → escribe el nombre del usuario, pone el token CSRF en el botón
-     “Cerrar sesión” y muestra la página.
+   - **Sí hay sesión** → **quita de la página los apartados que su perfil no tiene**
+     (botón del menú y sección), escribe el nombre y el perfil del usuario, pone el token
+     CSRF en el botón “Cerrar sesión” y muestra la página.
+3. `registroscript.js` espera a `sesion.js` y solo inicia los apartados que quedaron.
+   Registro, Herramientas y Mi Cuenta guardan en la base de datos con `fetch()` a
+   `registro.php`, `herramientas.php` y `cuenta.php` (con el token CSRF en el encabezado
+   `X-CSRF-Token`). Cada uno de esos archivos revisa de nuevo la sesión y el perfil.
 
 Mientras se revisa, la página está oculta (clase `verificando-sesion` en `<html>`, definida en
 `sesion.css`), así no se alcanza a ver antes de redirigir. Si se regresa con el botón “atrás”
@@ -199,7 +255,10 @@ después de cerrar sesión, `sesion.js` vuelve a revisar y manda al login.
 
 | Medida | Protege contra |
 |--------|----------------|
-| Contraseñas con hash (`password_hash` / `password_verify`) | Que se lean las contraseñas si alguien ve el código. |
+| Contraseñas con hash (`password_hash` / `password_verify`) | Que se lean las contraseñas si alguien ve la base de datos. |
+| Consultas preparadas (PDO) | Inyección SQL. |
+| Permisos por perfil revisados en PHP | Que un cliente pida herramientas o registre usuarios desde la consola. |
+| Archivos subidos con nombre aleatorio, revisados y fuera del acceso directo | Subir archivos peligrosos o ver archivos de otros usuarios. |
 | Token CSRF en login y logout | Formularios enviados desde otras páginas. |
 | Mensajes fijos y `textContent` al mostrar datos en el HTML | Inyección de código (XSS). |
 | `session_regenerate_id()` al entrar | Robo / fijación de sesión. |
@@ -221,6 +280,12 @@ después de cerrar sesión, `sesion.js` vuelve a revisar y manda al login.
 |--------|-----------|
 | Abrir `registrohorarios.html` sin iniciar sesión | Redirige al login ✅ |
 | Contraseña incorrecta | “Usuario o contraseña incorrectos” ✅ |
+| Entrar como `admin` / `alain_2007` | Ve los 6 apartados ✅ |
+| Entrar como `gerente` / `alain_3007` | Ve todo menos Registro; puede pedir herramientas ✅ |
+| Entrar como `cliente` / `alain_5007` | No ve Registro ni Herramientas ✅ |
+| Cliente manda la petición a `herramientas.php` desde la consola | 403 “Tu perfil no tiene permiso” ✅ |
+| Registrar un usuario que ya existe | “Ese nombre de usuario ya está en uso” ✅ |
+| MySQL apagado | “No se pudo conectar con la base de datos” ✅ |
 | 5 intentos fallidos | Bloqueo de 5 minutos ✅ |
 | Usuario y contraseña correctos | Entra a la página principal ✅ |
 | Enviar el formulario sin token CSRF | “El formulario caducó” ✅ |

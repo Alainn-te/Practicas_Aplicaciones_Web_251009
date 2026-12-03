@@ -1,9 +1,13 @@
 /* =====================================================================
    MecaGest – registroscript.js
    Toda la lógica de la página vive aquí (sin JS en línea en el HTML).
+   Los datos se guardan en la base de datos (MySQL de XAMPP) a través de
+   los archivos PHP: registro.php, herramientas.php y cuenta.php.
+   Antes de arrancar espera a sesion.js, que deja en la página solo los
+   apartados del perfil que inició sesión (admin, gerente o cliente).
 
    Índice
-     0. Configuración, utilidades y sonido
+     0. Configuración, utilidades, sonido y comunicación con PHP
      1. Menú de navegación (pestañas)
      2. Registro de nuevos usuarios (por pasos, con QR de WhatsApp)
      3. Mis Citas (filtro por mes / semana)
@@ -35,13 +39,10 @@
     redesMinimas: 0         // redes sociales que se deben elegir (0 = opcionales)
   };
 
-  // Claves usadas en localStorage (el navegador del usuario).
+  // Claves usadas en localStorage (solo preferencias del navegador y citas).
+  // A "ajustes" se le agrega el usuario al arrancar, para que cada perfil tenga los suyos.
   const CLAVES = {
     ajustes: 'mecagest_ajustes',
-    solicitudes: 'mecagest_solicitudes',
-    cuenta: 'mecagest_cuenta',
-    foto: 'mecagest_foto',
-    herramientas: 'mecagest_herramientas',
     citasAgendadas: 'mecagest_citas_agendadas'
   };
 
@@ -123,6 +124,65 @@
   function avisar(mensaje, tipo) {
     Sonido.tocar(tipo || 'click');
     window.alert(mensaje);
+  }
+
+  /* ---------- Comunicación con los archivos PHP (base de datos) ----------
+     Todas las peticiones llevan la cookie de sesión y el token CSRF.
+     Si la sesión terminó (401) se regresa al login. */
+  class ErrorApi extends Error {
+    constructor(mensaje, estado, datos) {
+      super(mensaje);
+      this.estado = estado;
+      this.datos = datos || {};
+    }
+  }
+
+  const Api = {
+    csrf: '',
+    async pedir(url, opciones = {}) {
+      const cabeceras = Object.assign({ 'X-CSRF-Token': this.csrf }, opciones.headers);
+      let respuesta;
+      try {
+        respuesta = await fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, opciones, { headers: cabeceras }));
+      } catch (e) {
+        throw new ErrorApi('No se pudo conectar con el servidor. Revisa que Apache esté iniciado en XAMPP.', 0);
+      }
+      let datos = {};
+      try { datos = await respuesta.json(); } catch (e) { /* respuesta sin JSON */ }
+
+      if (respuesta.status === 401) {
+        window.location.replace('login.html?motivo=' + (datos.estado === 'inactividad' ? 'inactividad' : 'requerida'));
+        throw new ErrorApi(datos.mensaje || 'Tu sesión terminó.', 401, datos);
+      }
+      if (!respuesta.ok || datos.ok === false) {
+        throw new ErrorApi(datos.mensaje || 'Ocurrió un error en el servidor. Inténtalo de nuevo.', respuesta.status, datos);
+      }
+      return datos;
+    },
+    obtener(url) {
+      return this.pedir(url);
+    },
+    enviarJSON(url, cuerpo) {
+      return this.pedir(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    },
+    enviarArchivos(url, formData) {
+      return this.pedir(url, { method: 'POST', body: formData });
+    }
+  };
+
+  // Muestra el error de una petición (si la sesión terminó no hace falta: ya se fue al login).
+  function avisarError(error) {
+    if (error && error.estado === 401) return;
+    avisar(error && error.message ? error.message : 'Ocurrió un error inesperado.', 'error');
+  }
+
+  // Al cargar la página, si varios apartados fallan (p. ej. MySQL apagado) solo se avisa una vez.
+  let avisoDeCargaMostrado = false;
+  function avisarErrorDeCarga(error) {
+    console.error('[MecaGest]', error);
+    if (avisoDeCargaMostrado || (error && error.estado === 401)) return;
+    avisoDeCargaMostrado = true;
+    avisarError(error);
   }
 
   /* ===================================================================
@@ -472,7 +532,14 @@
     horaIni.addEventListener('input', validarHorario);
     horaFin.addEventListener('input', validarHorario);
 
-    /* ---------- Usuario (único entre las solicitudes guardadas) ---------- */
+    /* ---------- Usuario (único: se consulta en la base de datos) ---------- */
+    // Última respuesta del servidor: { valor (en minúsculas), ocupado }.
+    let usuarioRevisado = { valor: '', ocupado: false };
+    let esperaUsuario = null;
+
+    const formatoUsuarioValido = (valor) =>
+      valor.length >= CONFIG.usuarioMin && valor.length <= CONFIG.usuarioMax && /^[A-Za-z0-9._-]+$/.test(valor);
+
     function validarUsuario() {
       const valor = usuario.value.trim();
       let mensaje = '';
@@ -481,16 +548,38 @@
           mensaje = `El usuario debe tener entre ${CONFIG.usuarioMin} y ${CONFIG.usuarioMax} caracteres.`;
         } else if (!/^[A-Za-z0-9._-]+$/.test(valor)) {
           mensaje = 'El usuario solo puede llevar letras, números, punto, guion y guion bajo.';
-        } else if (Almacen.leer(CLAVES.solicitudes, []).some((s) => s.usuario.toLowerCase() === valor.toLowerCase())) {
-          mensaje = 'Ese nombre de usuario ya fue solicitado. Elige otro.';
+        } else if (usuarioRevisado.ocupado && usuarioRevisado.valor === valor.toLowerCase()) {
+          mensaje = 'Ese nombre de usuario ya está en uso. Elige otro.';
         }
       }
       marcar(usuario, mensaje);
     }
-    usuario.addEventListener('input', validarUsuario);
+
+    // Pregunta a registro.php si el usuario está libre (no truena si no hay conexión:
+    // en ese caso el servidor lo vuelve a revisar al enviar la solicitud).
+    async function comprobarUsuario() {
+      clearTimeout(esperaUsuario);
+      const valor = usuario.value.trim();
+      if (!formatoUsuarioValido(valor) || usuarioRevisado.valor === valor.toLowerCase()) return;
+      try {
+        const r = await Api.obtener('registro.php?usuario=' + encodeURIComponent(valor));
+        usuarioRevisado = { valor: valor.toLowerCase(), ocupado: !r.disponible };
+      } catch (e) {
+        return;
+      }
+      validarUsuario();
+      actualizarProgreso();
+    }
+
+    usuario.addEventListener('input', () => {
+      validarUsuario();
+      clearTimeout(esperaUsuario);
+      esperaUsuario = setTimeout(comprobarUsuario, 400);
+    });
     usuario.addEventListener('blur', () => {
       usuario.value = usuario.value.trim();
       validarUsuario();
+      comprobarUsuario();
     });
 
     /* ---------- Contraseña y confirmación ---------- */
@@ -755,6 +844,46 @@
     form.addEventListener('change', actualizarProgreso);
     form.addEventListener('focusout', actualizarProgreso);
 
+    /* ---------- Errores que devuelve registro.php ----------
+       Se marcan en su campo; en cuanto el usuario lo corrige, el aviso se quita. */
+    const erroresServidor = new Set();
+    // En fase de captura: se limpia ANTES de que corran las validaciones propias del campo.
+    form.addEventListener('input', (e) => {
+      if (erroresServidor.has(e.target)) {
+        marcar(e.target, '');
+        erroresServidor.delete(e.target);
+      }
+    }, true);
+    form.addEventListener('change', (e) => {
+      if (erroresServidor.has(e.target)) {
+        marcar(e.target, '');
+        erroresServidor.delete(e.target);
+      }
+    }, true);
+
+    function mostrarErroresServidor(errores) {
+      let primero = null;
+      Object.keys(errores).forEach((id) => {
+        const el = id === 'terminos' ? terminos : campo(id);
+        if (!el) return;
+        marcar(el, errores[id]);
+        erroresServidor.add(el);
+        if (id === 'usuario') usuarioRevisado = { valor: usuario.value.trim().toLowerCase(), ocupado: true };
+        if (!primero) primero = el;
+      });
+      Sonido.tocar('error');
+      if (!primero) return;
+
+      // Regresa al paso donde está el primer error para poder corregirlo.
+      const indice = fieldsets.findIndex((fs) => fs.contains(primero));
+      if (indice !== -1) {
+        paso = indice;
+        terminado = false;
+      }
+      aplicarPaso();
+      primero.reportValidity();
+    }
+
     /* ---------- Asistente por pasos ---------- */
     function aplicarPaso() {
       // Los pasos posteriores al activo quedan deshabilitados.
@@ -771,7 +900,21 @@
     const primerInvalido = (contenedor) =>
       Array.from(contenedor.elements).find((el) => el.willValidate && !el.validity.valid);
 
-    function irAlSiguiente(i) {
+    const indiceAcceso = fieldsets.findIndex((fs) => fs.contains(usuario));
+    let avanzando = false; // evita dobles clics mientras se consulta al servidor
+
+    async function irAlSiguiente(i) {
+      if (avanzando) return;
+      // Al salir del paso "Datos de Acceso" se confirma con el servidor que el usuario esté libre.
+      if (indiceAcceso !== -1 && i >= indiceAcceso) {
+        avanzando = true;
+        try {
+          await comprobarUsuario();
+        } finally {
+          avanzando = false;
+        }
+      }
+
       ejecutarValidaciones();
       actualizarProgreso();
 
@@ -835,12 +978,32 @@
       if (botonesSiguiente[paso]) botonesSiguiente[paso].click();
     });
 
-    /* ---------- Enviar solicitud ---------- */
+    /* ---------- Enviar solicitud (se guarda en la base de datos) ---------- */
     let reinicioInterno = false; // distingue el reset del botón del reset tras enviar
+    let enviando = false;
 
-    form.addEventListener('submit', (e) => {
-      e.preventDefault(); // evita recargar la página (no hay servidor todavía)
-      if (!terminado) return;
+    // Arma los datos con el id de cada campo como nombre (así los lee registro.php).
+    function datosDelFormulario() {
+      const datos = new FormData();
+      [titulo, nombre, apPaterno, apMaterno, genero, fechaNac, email, tel, horaIni, horaFin,
+        usuario, pass, pass2, direccion, pais, estado, ciudad, cp]
+        .filter(Boolean)
+        .forEach((el) => datos.append(el.id, el.tagName === 'SELECT' || el.type === 'password' ? el.value : el.value.trim()));
+      redesUrl.forEach((r) => {
+        datos.append(r.casilla.id, r.casilla.checked ? '1' : '0');
+        datos.append(r.url.id, r.casilla.checked ? r.url.value.trim() : '');
+      });
+      if (hayWhatsapp) {
+        datos.append(chkWa.id, chkWa.checked ? '1' : '0');
+        if (chkWa.checked && qrInput.files[0]) datos.append(qrInput.id, qrInput.files[0]);
+      }
+      datos.append('terminos', terminos && terminos.checked ? '1' : '0');
+      return datos;
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); // se envía con fetch, sin recargar la página
+      if (!terminado || enviando) return;
       ejecutarValidaciones();
       if (!form.checkValidity()) {
         Sonido.tocar('error');
@@ -848,51 +1011,30 @@
         return;
       }
 
-      const textoDe = (select) => select.options[select.selectedIndex].text;
-      const redesSociales = redesUrl
-        .filter((r) => r.casilla.checked && r.url.value.trim())
-        .map((r) => ({ red: r.nombre, url: r.url.value.trim() }));
-      if (hayWhatsapp && chkWa.checked && qrDatos) {
-        redesSociales.push({
-          red: 'WhatsApp',
-          qrNombre: qrInput.files[0] ? qrInput.files[0].name : '',
-          qrImagen: qrDatos
-        });
+      enviando = true;
+      const textoBoton = botonEnviar ? botonEnviar.value : '';
+      if (botonEnviar) {
+        botonEnviar.disabled = true;
+        botonEnviar.value = 'Enviando…';
       }
 
-      const solicitud = {
-        titulo: titulo.value,
-        nombre: nombre.value.trim(),
-        apellidoPaterno: apPaterno.value.trim(),
-        apellidoMaterno: apMaterno.value.trim(),
-        genero: textoDe(genero),
-        fechaNacimiento: fechaNac.value,
-        edad: edadCalculada,
-        mayorDeEdad: edadCalculada !== null ? edadCalculada >= 18 : null,
-        email: email.value.trim(),
-        telefono: tel.value.trim(),
-        horarioContacto: horaIni.value && horaFin.value ? `${horaIni.value} - ${horaFin.value}` : '',
-        redesSociales,
-        usuario: usuario.value.trim(), // la contraseña NO se guarda
-        direccion: direccion.value.trim(),
-        pais: pais.value.trim(),
-        estado: estado.value.trim(),
-        ciudad: ciudad.value.trim(),
-        codigoPostal: cp.value,
-        fechaSolicitud: new Date().toISOString()
-      };
-
-      const solicitudes = Almacen.leer(CLAVES.solicitudes, []);
-      solicitudes.push(solicitud);
-      if (!Almacen.guardar(CLAVES.solicitudes, solicitudes)) {
-        avisar('No se pudo guardar la solicitud en este navegador (puede que la imagen del QR sea muy pesada). Intenta de nuevo.', 'error');
-        return;
+      try {
+        await Api.enviarArchivos('registro.php', datosDelFormulario());
+        avisar(`¡Solicitud enviada! Gracias, ${nombre.value.trim()}. Revisaremos tus datos para activar tu cuenta.`, 'ok');
+        reinicioInterno = true;
+        form.reset();
+        reinicioInterno = false;
+      } catch (error) {
+        if (error.estado === 422 && error.datos.errores) {
+          mostrarErroresServidor(error.datos.errores);
+        } else {
+          avisarError(error);
+        }
+      } finally {
+        enviando = false;
+        if (botonEnviar) botonEnviar.value = textoBoton;
+        aplicarPaso();
       }
-
-      avisar(`¡Solicitud enviada! Gracias, ${solicitud.nombre}. Revisaremos tus datos para activar tu cuenta.`, 'ok');
-      reinicioInterno = true;
-      form.reset();
-      reinicioInterno = false;
     });
 
     /* ---------- Limpiar formulario (con confirmación) ---------- */
@@ -905,6 +1047,8 @@
       setTimeout(() => {
         paso = 0;
         terminado = false;
+        usuarioRevisado = { valor: '', ocupado: false };
+        erroresServidor.clear();
         ocultarContrasenas();
         sincronizarRedes();
         ejecutarValidaciones();
@@ -1085,9 +1229,11 @@
 
   /* ===================================================================
      5. HERRAMIENTAS  (#herramientas)
+     Solo existe para los perfiles admin y gerente (sesion.js quita este
+     apartado al cliente y herramientas.php también se lo niega).
      - Las casillas "Herramienta" / "Refacción" filtran la lista de piezas.
-     - "Solicitar Herramienta" agrega (o suma) la pieza a la tabla de la
-       orden de servicio y recalcula numeración y total.
+     - "Solicitar Herramienta" guarda la pieza en la base de datos y la tabla
+       de la orden de servicio se vuelve a dibujar con lo guardado.
      =================================================================== */
   function iniciarHerramientas() {
     const panel = $('#herramientas');
@@ -1107,24 +1253,6 @@
 
     const grupos = $$('optgroup', select);
     const esGrupoHerramienta = (grupo) => /herramienta/i.test(grupo.label);
-
-    // Categoría que se muestra en la tabla (usa las mismas de tu tabla).
-    const CATEGORIA_HERRAMIENTA = {
-      llave_combinada: 'Herramienta manual',
-      llave_torx: 'Herramienta manual'
-    };
-    const CATEGORIA_REFACCION = {
-      'piezas de motor': 'Refacción de motor',
-      'piezas de transmision': 'Refacción de transmisión',
-      'piezas de suspension': 'Refacción de suspensión'
-    };
-    function categoriaDe(opcion) {
-      const grupo = opcion.parentElement;
-      if (esGrupoHerramienta(grupo)) {
-        return CATEGORIA_HERRAMIENTA[opcion.value] || 'Herramienta especializada';
-      }
-      return CATEGORIA_REFACCION[normalizar(grupo.label)] || 'Refacción';
-    }
 
     // Muestra solo los grupos que corresponden a las casillas marcadas.
     // Sin casillas marcadas (o con ambas) se muestran todas las piezas.
@@ -1146,12 +1274,6 @@
     chkHerramienta.addEventListener('change', () => { filtrarPiezas(); Sonido.tocar('click'); });
     chkRefaccion.addEventListener('change', () => { filtrarPiezas(); Sonido.tocar('click'); });
 
-    // Mantiene el mismo formato singular/plural de tu tabla (Pieza/Piezas, Juego/Juegos).
-    function ajustarUnidad(celda, total) {
-      const base = celda.textContent.trim().replace(/s$/i, '');
-      celda.textContent = total === 1 ? base : base + 's';
-    }
-
     function renumerarYTotalizar() {
       let total = 0;
       $$('tr', tbody).forEach((fila, i) => {
@@ -1161,24 +1283,23 @@
       celdaTotal.textContent = total;
     }
 
-    // Suma a una fila existente (mismo nombre) o crea una nueva.
-    function agregarALaTabla(nombrePieza, categoria, unidades) {
-      const clave = normalizar(nombrePieza);
-      const existente = $$('tr', tbody).find((fila) => normalizar(fila.cells[1].textContent) === clave);
-      if (existente) {
-        const nuevoTotal = (parseInt(existente.cells[3].textContent, 10) || 0) + unidades;
-        existente.cells[3].textContent = nuevoTotal;
-        ajustarUnidad(existente.cells[4], nuevoTotal);
-      } else {
+    // Dibuja la orden de servicio que devuelve herramientas.php
+    // (mismo formato de la tabla: Pieza/Piezas, Juego/Juegos).
+    function pintarOrden(orden) {
+      tbody.replaceChildren();
+      orden.forEach((item) => {
         const fila = tbody.insertRow();
-        [ '', nombrePieza, categoria, unidades, unidades === 1 ? 'Pieza' : 'Piezas' ].forEach((texto) => {
-          fila.insertCell().textContent = texto;
+        const unidad = item.cantidad === 1 ? item.unidad : item.unidad + 's';
+        ['', item.pieza, item.categoria, item.cantidad, unidad].forEach((texto) => {
+          fila.insertCell().textContent = texto; // textContent: nunca se interpreta como HTML
         });
-      }
+      });
       renumerarYTotalizar();
     }
 
-    function solicitarHerramienta() {
+    let enviando = false;
+    async function solicitarHerramienta() {
+      if (enviando) return;
       const opcion = select.selectedOptions[0];
       const unidades = Number(cantidad.value);
 
@@ -1188,16 +1309,19 @@
         return avisar('Escribe una cantidad entera entre 1 y 10.', 'error');
       }
 
-      const nombrePieza = opcion.textContent.trim();
-      const categoria = categoriaDe(opcion);
-      agregarALaTabla(nombrePieza, categoria, unidades);
-
-      const pedidos = Almacen.leer(CLAVES.herramientas, []);
-      pedidos.push({ nombre: nombrePieza, categoria, cantidad: unidades });
-      Almacen.guardar(CLAVES.herramientas, pedidos);
-
-      cantidad.value = '';
-      avisar(`Se agregó a la orden de servicio: ${unidades} × ${nombrePieza}.`, 'ok');
+      enviando = true;
+      boton.disabled = true;
+      try {
+        const r = await Api.enviarJSON('herramientas.php', { pieza: opcion.value, cantidad: unidades });
+        pintarOrden(r.orden);
+        cantidad.value = '';
+        avisar(r.mensaje, 'ok');
+      } catch (error) {
+        avisarError(error);
+      } finally {
+        enviando = false;
+        boton.disabled = false;
+      }
     }
 
     boton.addEventListener('click', (e) => {
@@ -1211,14 +1335,17 @@
       }
     });
 
-    // Estado inicial: restaura lo solicitado antes y deja el total correcto.
-    Almacen.leer(CLAVES.herramientas, []).forEach((p) => agregarALaTabla(p.nombre, p.categoria, p.cantidad));
+    // Estado inicial: la orden de servicio guardada en la base de datos.
     renumerarYTotalizar();
     filtrarPiezas();
+    Api.obtener('herramientas.php')
+      .then((r) => pintarOrden(r.orden))
+      .catch(avisarErrorDeCarga);
   }
 
   /* ===================================================================
      6. MI CUENTA  (#cuenta)
+     Cada perfil tiene su propia cuenta en la base de datos (cuenta.php).
      No hay botón "Guardar" en el HTML, por eso los cambios se guardan
      automáticamente al elegir un archivo o al terminar de escribir el RFC.
      =================================================================== */
@@ -1226,21 +1353,40 @@
     const panel = $('#cuenta');
     if (!panel) return;
 
-    // El HTML usa el id "userPhoto" dos veces; se localizan por tipo.
     const fotoInput = $('input[type="file"]:not(#fiscalSituacion)', panel);
     const fotoImagen = $('input[type="image"]', panel);
     const rfc = $('#rfc');
     const constancia = $('#fiscalSituacion');
-    const idUsuario = $('#userId');
     if (!fotoInput || !fotoImagen || !rfc || !constancia) return;
 
     fotoImagen.id = 'userPhotoPreview'; // id único (invisible)
-
-    // El campo es de "Foto de perfil" pero aceptaba solo .pdf: se aceptan imágenes.
     fotoInput.accept = 'image/*';
 
-    const cuenta = Object.assign({ userId: idUsuario ? idUsuario.value : '' }, Almacen.leer(CLAVES.cuenta, {}));
-    const guardarCuenta = () => Almacen.guardar(CLAVES.cuenta, cuenta);
+    const TEXTO_CONSTANCIA = constancia.title;
+    let rfcGuardado = '';
+
+    // Muestra en la página lo que devuelve cuenta.php.
+    function mostrarCuenta(datos) {
+      if (datos.foto) fotoImagen.src = datos.foto;
+      rfcGuardado = datos.rfc || '';
+      if (document.activeElement !== rfc) {
+        rfc.value = rfcGuardado;
+        validarRfc();
+      }
+      constancia.title = datos.constancia
+        ? `Constancia guardada: ${datos.constancia.nombre} (${datos.constancia.kb} KB)`
+        : TEXTO_CONSTANCIA;
+    }
+
+    // Sube un dato (RFC, foto o constancia) y actualiza la vista con la respuesta.
+    function enviar(campo, valor) {
+      const datos = new FormData();
+      datos.append(campo, valor);
+      return Api.enviarArchivos('cuenta.php', datos).then((r) => {
+        mostrarCuenta(r);
+        return r;
+      });
+    }
 
     /* ---------- Foto de perfil ---------- */
     // Hacer clic en la imagen abre el selector de archivos (en vez de enviar el formulario).
@@ -1262,21 +1408,15 @@
         return avisar(`La foto no debe pesar más de ${CONFIG.fotoMaxMB} MB.`, 'error');
       }
 
-      const lector = new FileReader();
-      lector.onload = () => {
-        fotoImagen.src = lector.result;
-        if (Almacen.guardar(CLAVES.foto, lector.result)) {
-          avisar('Foto de perfil actualizada.', 'ok');
-        } else {
-          avisar('La foto se muestra, pero no pudo guardarse en este navegador.', 'error');
-        }
-      };
-      lector.onerror = () => avisar('No se pudo leer la imagen. Intenta con otra.', 'error');
-      lector.readAsDataURL(archivo);
+      fotoInput.disabled = true;
+      enviar('foto', archivo)
+        .then(() => avisar('Foto de perfil actualizada.', 'ok'))
+        .catch(avisarError)
+        .finally(() => {
+          fotoInput.value = '';
+          fotoInput.disabled = false;
+        });
     });
-
-    const fotoGuardada = Almacen.leer(CLAVES.foto, null);
-    if (fotoGuardada) fotoImagen.src = fotoGuardada;
 
     /* ---------- RFC ---------- */
     // 3 letras (persona moral) o 4 (persona física) + fecha AAMMDD + homoclave de 3.
@@ -1295,24 +1435,16 @@
       validarRfc();
     });
     rfc.addEventListener('change', () => {
-      if (!rfc.value) {
-        delete cuenta.rfc;
-        guardarCuenta();
-        return;
-      }
-      if (validarRfc()) {
-        cuenta.rfc = rfc.value;
-        guardarCuenta();
-        Sonido.tocar('ok');
-      } else {
+      if (!validarRfc()) {
         Sonido.tocar('error');
         rfc.reportValidity();
+        return;
       }
+      if (rfc.value === rfcGuardado) return;
+      enviar('rfc', rfc.value)
+        .then(() => Sonido.tocar('ok'))
+        .catch(avisarError);
     });
-    if (cuenta.rfc) {
-      rfc.value = cuenta.rfc;
-      validarRfc();
-    }
 
     /* ---------- Constancia de situación fiscal (PDF) ---------- */
     constancia.addEventListener('change', () => {
@@ -1329,10 +1461,18 @@
         return avisar(`El PDF no debe pesar más de ${CONFIG.constanciaMaxMB} MB.`, 'error');
       }
 
-      cuenta.constancia = { nombre: archivo.name, tamanoKB: Math.round(archivo.size / 1024) };
-      guardarCuenta();
-      avisar(`Constancia cargada: ${archivo.name}`, 'ok');
+      constancia.disabled = true;
+      enviar('constancia', archivo)
+        .then(() => avisar(`Constancia guardada: ${archivo.name}`, 'ok'))
+        .catch((error) => {
+          constancia.value = '';
+          avisarError(error);
+        })
+        .finally(() => { constancia.disabled = false; });
     });
+
+    // Estado inicial: los datos guardados de este usuario.
+    Api.obtener('cuenta.php').then(mostrarCuenta).catch(avisarErrorDeCarga);
   }
 
   /* ===================================================================
@@ -1450,7 +1590,8 @@
 
   /* ===================================================================
      8. FORMULARIO CONTENEDOR
-     Mis Citas, Cuenta, Agendar, Herramientas y Ajustes están dentro de un
+     Mis Citas, Cuenta, Agendar, Herramientas y Ajustes (los que permita el
+     perfil) están dentro de un
      mismo <form> sin acción. Se bloquea el envío para que ni Enter ni un
      botón recarguen la página.
      =================================================================== */
@@ -1472,10 +1613,15 @@
 
   /* ===================================================================
      9. ARRANQUE
-     Cada módulo se inicia por separado: si uno fallara, los demás
-     seguirían funcionando.
+     Espera a que sesion.js confirme la sesión y deje solo los apartados
+     del perfil. Cada módulo se inicia por separado: si uno fallara, los
+     demás seguirían funcionando (y los apartados quitados se omiten).
      =================================================================== */
-  function iniciar() {
+  function iniciarModulos(sesion) {
+    Api.csrf = sesion.csrf || '';
+    // Las preferencias de "Ajustes" se guardan por usuario.
+    CLAVES.ajustes = `${CLAVES.ajustes}_${sesion.usuario}`;
+
     const modulos = [
       ['Ajustes', iniciarAjustes],
       ['Formulario contenedor', iniciarFormularioContenedor],
@@ -1493,6 +1639,14 @@
         console.error(`[MecaGest] Error al iniciar "${nombre}":`, error);
       }
     });
+  }
+
+  function iniciar() {
+    if (!window.MECAGEST_SESION || typeof window.MECAGEST_SESION.then !== 'function') {
+      console.error('[MecaGest] Falta sesion.js: la página no puede iniciar sin sesión.');
+      return;
+    }
+    window.MECAGEST_SESION.then(iniciarModulos);
   }
 
   if (document.readyState === 'loading') {

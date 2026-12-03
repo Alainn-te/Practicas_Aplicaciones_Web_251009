@@ -8,9 +8,13 @@
  *     del usuario y el token CSRF del botón "Cerrar sesión".
  *
  * Respuesta:
- *   { "estado": "ok" | "requerida" | "inactividad", "usuario": ..., "nombre": ..., "csrf": ... }
+ *   { "estado": "ok" | "requerida" | "inactividad", "usuario": ..., "nombre": ...,
+ *     "rol": "admin" | "gerente" | "cliente", "perfil": "Administrador", "apartados": [...], "csrf": ... }
+ *
+ * "apartados" son las secciones del menú que el perfil puede ver (includes/permisos.php).
  */
 require_once __DIR__ . '/includes/seguridad.php';
+require_once __DIR__ . '/includes/permisos.php';
 
 sin_cache();
 header('Content-Type: application/json; charset=utf-8');
@@ -26,7 +30,10 @@ $respuesta = [
 
 if ($estado === 'ok') {
     $respuesta['usuario'] = $_SESSION['usuario'];
-    $respuesta['nombre']  = $_SESSION['nombre'];
+    $respuesta['nombre']    = $_SESSION['nombre'];
+    $respuesta['rol']       = $_SESSION['rol'] ?? '';
+    $respuesta['perfil']    = nombre_perfil($respuesta['rol']);
+    $respuesta['apartados'] = apartados_de($respuesta['rol']);
 }
 
 echo json_encode($respuesta, JSON_UNESCAPED_UNICODE);

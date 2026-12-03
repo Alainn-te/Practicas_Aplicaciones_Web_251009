@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
     csrf: 'El formulario caducó. Recarga la página e inténtalo de nuevo.',
     bloqueado: 'Demasiados intentos fallidos. Intenta de nuevo en {min} minuto(s).',
     servidor: 'No se pudo conectar con el servidor. Abre la página desde XAMPP (http://localhost/...).',
+    bd: 'No se pudo conectar con la base de datos. Inicia MySQL en XAMPP e importa database/mecagest.sql.',
   };
 
   const mostrar = (caja, texto) => {

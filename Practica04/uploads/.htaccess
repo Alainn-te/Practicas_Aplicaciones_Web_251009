@@ -1,0 +1,3 @@
+# MecaGest - Nadie puede abrir directamente los archivos subidos (fotos, QR, constancias).
+# Solo se entregan a través de cuenta.php, que revisa la sesión del usuario.
+Require all denied

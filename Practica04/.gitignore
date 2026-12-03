@@ -1,1 +1,5 @@
 CREDENCIALES_PRUEBA.txt
+
+# Archivos que suben los usuarios (se guardan en el servidor, no en el repositorio)
+uploads/*
+!uploads/.htaccess
