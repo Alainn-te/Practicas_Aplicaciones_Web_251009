@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bitácora · Congreso NEXT UTXJ 2026</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Cada archivo CSS = un componente. Edita solo el que necesites. -->
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/rail.css">
+  <link rel="stylesheet" href="css/timeline.css">
+  <link rel="stylesheet" href="css/card.css">
+  <link rel="stylesheet" href="css/modal.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"></div>
+
+  <div class="app">
+    <!-- COMPONENTE: Panel lateral (identidad + días + progreso + autor) -->
+    <aside class="rail">
+      <div class="rail__brand">
+        <span class="rail__tag">Registro · <span id="totalEventos"></span> sesiones</span>
+        <h1 id="titulo"></h1>
+        <p id="subtitulo"></p>
+      </div>
+
+      <nav class="rail__days" id="dayNav" aria-label="Días del congreso"></nav>
+
+      <div class="rail__progress" aria-hidden="true">
+        <span class="rail__progress-label">Avance</span>
+        <span class="rail__progress-track"><span class="rail__progress-bar"></span></span>
+      </div>
+
+      <div class="rail__author" id="autor"></div>
+    </aside>
+
+    <!-- COMPONENTE: Línea del tiempo horizontal (se llena desde js/data.js) -->
+    <main class="stage" id="stage" tabindex="0" aria-label="Línea del tiempo, desplázate horizontalmente">
+      <div class="track" id="track"></div>
+    </main>
+  </div>
+
+  <p class="hint" id="hint"><kbd>←</kbd><kbd>→</kbd> Arrastra, usa la rueda del mouse o las flechas</p>
+
+  <!-- COMPONENTE: Expediente del evento -->
+  <dialog class="modal" id="modal"></dialog>
+
+  <!-- Orden importante: datos → componentes → movimiento → arranque -->
+  <script src="js/data.js"></script>
+  <script src="js/components.js"></script>
+  <script src="js/motion.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

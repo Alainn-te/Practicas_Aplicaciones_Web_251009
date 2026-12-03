@@ -1,0 +1,28 @@
+/* ===== TARJETA DE EVENTO ===== */
+.card{width:100%;position:relative;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:1rem 1.1rem 1.05rem;text-align:left;cursor:pointer;overflow:hidden;
+  transition:transform .3s,border-color .3s,box-shadow .3s,background .3s}
+.card::before{content:"";position:absolute;left:0;top:0;height:2px;width:100%;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .4s}
+.card:hover{transform:translateY(-3px);border-color:var(--line-2);background:var(--surface-2);box-shadow:0 18px 30px -18px rgba(0,0,0,.9)}
+.card:hover::before{transform:scaleX(1)}
+.card__top{display:flex;justify-content:space-between;align-items:center;margin-bottom:.65rem}
+.card__type{font:500 .64rem var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--steel)}
+.card__num{font:600 .9rem var(--display);color:var(--ink-3);letter-spacing:.05em}
+.card__title{font:600 1.22rem/1.15 var(--display);letter-spacing:.01em}
+.card__speaker{font-size:.78rem;color:var(--accent);margin-top:.45rem;font-weight:500}
+.card__sum{font-size:.8rem;color:var(--ink-2);margin-top:.55rem;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card__more{display:flex;gap:.35rem;align-items:center;margin-top:.8rem;padding-top:.7rem;border-top:1px dashed var(--line-2);font:500 .66rem var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--ink-3);transition:color .3s}
+.card__more i{font-style:normal;transition:transform .3s}
+.card:hover .card__more{color:var(--accent)}
+.card:hover .card__more i{transform:translateX(4px)}
+
+/* Destacadas: magistrales y clausura */
+.card--key{background:linear-gradient(160deg,#221d14,var(--surface) 60%);border-color:rgba(213,162,83,.35)}
+.card--key::before{transform:scaleX(1)}
+.card--key .card__type{color:var(--accent)}
+.card--key .card__type::before{content:"★ "}
+.card--key .card__speaker{color:var(--accent-2)}
+
+/* Límite de líneas para que todas las tarjetas tengan un alto parejo */
+.card__title{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card__speaker{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card__sum{-webkit-line-clamp:2}

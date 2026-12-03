@@ -1,0 +1,54 @@
+/* ===== LÍNEA DEL TIEMPO ===== */
+.stage{position:relative;overflow-x:auto;overflow-y:hidden;cursor:grab;scrollbar-width:none}
+.stage::-webkit-scrollbar{display:none}
+.stage.is-drag{cursor:grabbing;user-select:none}
+.track{display:flex;align-items:stretch;height:100%;min-height:600px;padding:0 14vw 0 4rem;width:max-content}
+
+/* Panel de cada día */
+.day{display:flex;flex-direction:column;justify-content:center;position:relative;margin-right:4rem;padding-left:1.5rem}
+.day::before{content:"";position:absolute;left:0;top:12%;bottom:12%;width:1px;background:linear-gradient(transparent,var(--line-2) 20%,var(--line-2) 80%,transparent)}
+.day__head{position:relative;margin:0 0 1rem;align-self:flex-start;display:flex;align-items:center;gap:1rem}
+.day__date{display:flex;flex-direction:column;align-items:center;justify-content:center;width:64px;height:64px;border:1px solid var(--line-2);background:var(--surface)}
+.day__date b{font:700 1.9rem/1 var(--display);color:var(--accent)}
+.day__date small{font:500 .62rem var(--mono);text-transform:uppercase;letter-spacing:.14em;color:var(--ink-2)}
+.day__info{display:flex;flex-direction:column}
+.day__idx{font:500 .66rem var(--mono);text-transform:uppercase;letter-spacing:.16em;color:var(--ink-3)}
+.day__name{font:700 2.6rem/1 var(--display);text-transform:uppercase;letter-spacing:.01em}
+.day__meta{font-size:.8rem;color:var(--ink-2);margin-top:.15rem}
+.day__events{display:flex;position:relative;height:510px;align-items:stretch;padding-left:.5rem}
+
+/* Eje con marcas de regla + pulso de latón */
+.day__events::before{content:"";position:absolute;left:0;right:0;top:calc(50% - 5px);height:10px;
+  background:
+    linear-gradient(var(--line-2),var(--line-2)) 0 50%/100% 2px no-repeat,
+    repeating-linear-gradient(90deg,var(--line-2) 0 1px,transparent 1px 20px) 0 0/100% 10px}
+.day__events::after{content:"";position:absolute;top:calc(50% - 1px);left:0;width:120px;height:2px;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:pulse 6s linear infinite}
+@keyframes pulse{to{left:100%}}
+
+/* Cada evento: tarjeta arriba/abajo + nodo al centro */
+.event{position:relative;width:310px;display:grid;grid-template-rows:1fr 30px 1fr;padding:0 .7rem}
+.event::before{content:"";position:absolute;left:50%;width:1px;background:var(--line-2);z-index:0}
+.event--up::before{top:calc(50% - 22px);height:22px}
+.event--down::before{top:50%;height:22px}
+.event__node{grid-row:2;place-self:center;width:12px;height:12px;background:var(--bg);border:2px solid var(--ink-2);transform:rotate(45deg);z-index:2;transition:.3s}
+.event:hover .event__node{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 5px var(--accent-soft);transform:rotate(45deg) scale(1.25)}
+.event__time{font:500 .74rem var(--mono);color:var(--ink-2);align-self:center;white-space:nowrap;letter-spacing:.02em}
+.event__time::before{content:"▸ ";color:var(--accent)}
+.event--up .card{grid-row:1;align-self:end;margin-bottom:1.4rem}
+.event--up .event__time{grid-row:3;align-self:start;margin-top:.8rem}
+.event--down .card{grid-row:3;align-self:start;margin-top:1.4rem}
+.event--down .event__time{grid-row:1;align-self:end;margin-bottom:.8rem}
+.event__time,.event .card{grid-column:1}
+
+/* Receso */
+.event--break{width:140px}
+.event--break::before{display:none}
+.event--break .event__node{width:8px;height:8px;border-color:var(--ink-3);border-style:dashed}
+.event--break .event__time{grid-row:1;align-self:end;margin-bottom:.8rem;color:var(--ink-3)}
+.event--break .event__time::before{content:""}
+.event--break .break-label{grid-row:3;font:600 .9rem var(--display);text-transform:uppercase;letter-spacing:.14em;color:var(--ink-3);margin-top:.8rem}
+
+/* Aparición al llegar al viewport (la activa motion.js) */
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease}
+.reveal.is-in{opacity:1;transform:none}
