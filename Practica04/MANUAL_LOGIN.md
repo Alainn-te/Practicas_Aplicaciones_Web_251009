@@ -4,41 +4,52 @@
 **Tecnología:** PHP (sin base de datos)
 
 Este manual explica cómo funciona el inicio de sesión que protege la página principal
-`registrohorarios.php`.
+`registrohorarios.html`.
 
 ---
 
 ## 1. ¿Qué se hizo?
 
-- Se creó una pantalla de **login en PHP** (`login.php`).
-- La página principal `registrohorarios.html` se cambió a **`registrohorarios.php`** para que
-  solo se pueda ver si el usuario inició sesión.
-- Se agregó un botón **Cerrar sesión** (`logout.php`).
+- **Todas las páginas siguen en HTML** (`login.html`, `registrohorarios.html`, `index.html`).
+- **PHP solo se usa para la funcionalidad del login**: revisar usuario/contraseña, crear y
+  cerrar la sesión. Los archivos PHP no tienen diseño (no imprimen HTML).
+- Se agregó un botón **Cerrar sesión** en `registrohorarios.html`.
 - Los usuarios se guardan en un **archivo PHP** (`includes/usuarios.php`), no en una base de datos.
 
 **Flujo**
 
 ```
-index.php ──► login.php ──(usuario y contraseña correctos)──► registrohorarios.php
-                  ▲                                                  │
-                  └──────── logout.php ◄── botón "Cerrar sesión" ────┘
+index.html ──► login.html ──(formulario POST)──► login.php
+                   ▲                                 │
+                   │  ?error=...  (datos incorrectos)│
+                   ├─────────────────────────────────┤
+                   │                                 ▼ (datos correctos)
+                   │                       registrohorarios.html
+                   │                          │  sesion.js pregunta a sesion.php
+                   │  ?motivo=requerida       │  "¿hay sesión?"; si no, regresa al login
+                   └──────────────────────────┤
+                   ▲                          │
+                   └─ logout.php ◄── botón "Cerrar sesión"
 ```
 
 ---
 
 ## 2. Archivos
 
-| Archivo | Para qué sirve |
-|---------|----------------|
-| `index.php` | Redirige al login cuando se abre la carpeta. |
-| `login.php` | Muestra el formulario y revisa el usuario y la contraseña. |
-| `logout.php` | Cierra la sesión. |
-| `registrohorarios.php` | Página principal; solo se ve con sesión iniciada. |
-| `includes/usuarios.php` | Lista de usuarios permitidos con su contraseña cifrada. |
-| `includes/seguridad.php` | Funciones de seguridad que usan las demás páginas. |
-| `login.js` | Botón "Mostrar contraseña" y aviso de Bloq Mayús. |
-| `styless/login.css` | Diseño de la pantalla de login. |
-| `styless/sesion.css` | Diseño de la barra superior con el usuario y "Cerrar sesión". |
+| Archivo | Tipo | Para qué sirve |
+|---------|------|----------------|
+| `index.html` | Diseño | Redirige al login cuando se abre la carpeta. |
+| `login.html` | Diseño | Pantalla de inicio de sesión (formulario). |
+| `registrohorarios.html` | Diseño | Página principal; solo se muestra con sesión iniciada. |
+| `login.php` | Lógica | Recibe el formulario y revisa el usuario y la contraseña. |
+| `sesion.php` | Lógica | Responde en JSON si hay sesión, el nombre del usuario y el token CSRF. |
+| `logout.php` | Lógica | Cierra la sesión. |
+| `includes/usuarios.php` | Lógica | Lista de usuarios permitidos con su contraseña cifrada. |
+| `includes/seguridad.php` | Lógica | Funciones de seguridad que usan los archivos PHP. |
+| `login.js` | Script | Muestra los mensajes, pide el token CSRF, "Mostrar contraseña" y Bloq Mayús. |
+| `sesion.js` | Script | Protege `registrohorarios.html`: si no hay sesión, regresa al login. |
+| `styless/login.css` | Estilo | Diseño de la pantalla de login. |
+| `styless/sesion.css` | Estilo | Barra superior con el usuario y "Cerrar sesión". |
 
 ---
 
@@ -54,6 +65,10 @@ php -S localhost:8000
 ```
 
 y abre `http://localhost:8000/`.
+
+> Importante: aunque las páginas son `.html`, hay que abrirlas **desde el servidor**
+> (`http://localhost/...`), no con doble clic. Si se abren como archivo, el navegador no
+> puede hablar con los archivos PHP y el login muestra "No se pudo conectar con el servidor".
 
 ---
 
@@ -98,65 +113,78 @@ Como es un archivo `.php`, si alguien lo abre en el navegador no ve nada: PHP lo
 no imprime el contenido.
 
 ### 5.2 `includes/seguridad.php`
-Aquí están las funciones que se reutilizan en todas las páginas.
+Aquí están las funciones que se reutilizan en `login.php`, `sesion.php` y `logout.php`.
 
 | Función / constante | Qué hace |
 |---------------------|----------|
 | `TIEMPO_INACTIVIDAD` | 15 minutos sin actividad y la sesión se cierra sola. |
 | `MAX_INTENTOS` y `TIEMPO_BLOQUEO` | Después de 5 intentos fallidos, el formulario se bloquea 5 minutos. |
 | `iniciar_sesion()` | Inicia la sesión (`session_start()`) con la cookie protegida: **HttpOnly** (JavaScript no la puede leer) y **SameSite=Strict** (otros sitios no la pueden usar). |
-| `e()` | Usa `htmlspecialchars()` para mostrar texto de forma segura y evitar que alguien inyecte código HTML o JavaScript (**XSS**). |
 | `token_csrf()` | Crea un código aleatorio secreto y lo guarda en la sesión. |
 | `verificar_csrf()` | Comprueba que el formulario traiga ese mismo código. Así se sabe que el formulario se envió desde nuestra página y no desde otra (**CSRF**). |
-| `requerir_login()` | Se pone al inicio de las páginas privadas. Si no hay sesión, o pasaron 15 min sin actividad, manda al login. |
+| `estado_sesion()` | Revisa la sesión y devuelve `ok`, `requerida` (nadie inició sesión) o `inactividad` (pasaron 15 min sin actividad; la sesión se cierra). |
 | `cerrar_sesion()` | Borra los datos de la sesión, la cookie y la sesión. |
-| `sin_cache()` | Evita que el navegador guarde la página: después de cerrar sesión, el botón "atrás" no la muestra. También impide meter la página en un `iframe`. |
+| `sin_cache()` | Evita que el navegador guarde las respuestas de PHP en caché. También impide meter la respuesta en un `iframe`. |
 
-### 5.3 `login.php`
-**Parte PHP (arriba del archivo):**
+### 5.3 `login.html` (diseño)
+- Panel izquierdo con el logo y la descripción de MecaGest.
+- Panel derecho con el formulario: usuario, contraseña, botón “Entrar”.
+- El formulario se envía con `method="post" action="login.php"`.
+- Un campo oculto `csrf_token`; `login.js` lo llena con el código que da `sesion.php`.
+- Dos cajas de mensaje ocultas (aviso y error) que `login.js` muestra según la URL.
 
+### 5.4 `login.php` (lógica, no tiene HTML)
 1. Carga `seguridad.php` e inicia la sesión.
-2. Si el usuario **ya inició sesión**, lo manda directo a `registrohorarios.php`.
-3. Carga la lista de usuarios de `includes/usuarios.php`.
-4. Si en la URL viene `?motivo=`, muestra un aviso. Solo se aceptan 3 valores conocidos
-   (`requerida`, `inactividad`, `salida`); nunca se imprime lo que venga en la URL.
-5. Cuando se envía el formulario (`POST`) revisa en este orden:
-   1. **Token CSRF** correcto → si no, “El formulario caducó”.
-   2. **¿Está bloqueado?** → si hubo 5 fallos, pide esperar.
-   3. **Campos vacíos** → pide llenarlos.
+2. Si el usuario **ya inició sesión**, lo manda directo a `registrohorarios.html`.
+3. Si alguien abre `login.php` directo (sin enviar el formulario), lo manda a `login.html`.
+4. Con el formulario (`POST`) revisa en este orden y, si algo falla, regresa a
+   `login.html?error=<código>`:
+   1. **Token CSRF** correcto → si no, `error=csrf` (“El formulario caducó”).
+   2. **¿Está bloqueado?** → si hubo 5 fallos, `error=bloqueado&min=N`.
+   3. **Campos vacíos** → `error=vacios`.
    4. **¿El usuario existe y la contraseña coincide?** Se usa `password_verify()`, que compara
       la contraseña escrita con el hash guardado.
       - Si es correcto: `session_regenerate_id(true)` cambia el ID de la sesión (evita el robo
-        de sesión), guarda el usuario y su nombre en `$_SESSION` y redirige a `registrohorarios.php`.
-   5. **Si es incorrecto**: suma un intento fallido y muestra siempre el mismo mensaje,
-      “Usuario o contraseña incorrectos”, para no revelar si el usuario existe.
+        de sesión), guarda el usuario y su nombre en `$_SESSION` y redirige a `registrohorarios.html`.
+   5. **Si es incorrecto**: suma un intento fallido y regresa con `error=credenciales`
+      (“Usuario o contraseña incorrectos”), siempre el mismo mensaje para no revelar si el usuario existe.
 
-**Parte HTML (abajo del archivo):**
-- Panel izquierdo con el logo y la descripción de MecaGest.
-- Panel derecho con el formulario: usuario, contraseña, botón “Entrar”.
-- Un campo oculto `csrf_token` con el código de seguridad.
-- Los mensajes de error y aviso se imprimen con `e()`.
+### 5.5 `sesion.php` (lógica, responde JSON)
+Las páginas HTML no pueden leer `$_SESSION`, así que le preguntan a este archivo con `fetch()`.
+Responde, por ejemplo:
 
-### 5.4 `login.js`
-- **Mostrar / Ocultar** la contraseña.
-- Aviso cuando **Bloq Mayús** está activado.
-- Desactiva el botón al enviar para no mandar el formulario dos veces.
+```json
+{ "estado": "ok", "usuario": "admin", "nombre": "Administrador MecaGest", "csrf": "9f3c..." }
+```
+
+Si no hay sesión, `estado` es `requerida` o `inactividad` y no se envía el nombre.
+
+### 5.6 `login.js`
+- Pide a `sesion.php` el **token CSRF** y lo pone en el formulario. Si ya hay sesión, pasa
+  directo a `registrohorarios.html`.
+- Lee `?error=` o `?motivo=` de la URL y muestra el mensaje. Solo acepta códigos conocidos y
+  muestra **textos fijos** (con `textContent`); nunca imprime lo que venga en la URL.
+- Si hubo un error, vuelve a escribir el usuario que se intentó.
+- **Mostrar / Ocultar** la contraseña, aviso de **Bloq Mayús** y evita el doble envío.
 
 > Esto solo mejora la experiencia; la seguridad se revisa en PHP.
 
-### 5.5 `registrohorarios.php`
-Es el mismo contenido que tenía `registrohorarios.html`, con dos cambios:
-1. Al inicio llama a `requerir_login()`: si no hay sesión, no se muestra nada y se va al login.
-2. Arriba de la página se agregó una barra con el nombre del usuario y el botón
-   **Cerrar sesión**.
+### 5.7 `registrohorarios.html` y `sesion.js`
+`registrohorarios.html` es la página original en HTML con dos agregados:
+1. Una barra arriba con el nombre del usuario y el botón **Cerrar sesión** (formulario a `logout.php`).
+2. El script `sesion.js`, que al cargar pregunta a `sesion.php` si hay sesión:
+   - **No hay sesión** o expiró → regresa a `login.html?motivo=requerida` (o `inactividad`).
+   - **Sí hay sesión** → escribe el nombre del usuario, pone el token CSRF en el botón
+     “Cerrar sesión” y muestra la página.
 
-Se cambió de `.html` a `.php` porque un archivo HTML no puede revisar la sesión; si se
-quedara como `.html`, cualquiera podría abrirlo sin iniciar sesión.
+Mientras se revisa, la página está oculta (clase `verificando-sesion` en `<html>`, definida en
+`sesion.css`), así no se alcanza a ver antes de redirigir. Si se regresa con el botón “atrás”
+después de cerrar sesión, `sesion.js` vuelve a revisar y manda al login.
 
-### 5.6 `logout.php`
+### 5.8 `logout.php` (lógica, no tiene HTML)
 1. Solo acepta el formulario del botón “Cerrar sesión” con su token CSRF.
 2. Llama a `cerrar_sesion()`.
-3. Regresa al login con el mensaje “Cerraste sesión correctamente”.
+3. Regresa a `login.html?motivo=salida` (“Cerraste sesión correctamente”).
 
 ---
 
@@ -166,21 +194,25 @@ quedara como `.html`, cualquiera podría abrirlo sin iniciar sesión.
 |--------|----------------|
 | Contraseñas con hash (`password_hash` / `password_verify`) | Que se lean las contraseñas si alguien ve el código. |
 | Token CSRF en login y logout | Formularios enviados desde otras páginas. |
-| `htmlspecialchars()` en todo lo que se imprime | Inyección de código (XSS). |
+| Mensajes fijos y `textContent` al mostrar datos en el HTML | Inyección de código (XSS). |
 | `session_regenerate_id()` al entrar | Robo / fijación de sesión. |
 | Cookie HttpOnly y SameSite=Strict | Robo de la cookie con JavaScript y uso desde otros sitios. |
 | Bloqueo tras 5 intentos fallidos | Adivinar contraseñas probando muchas veces. |
 | Mensaje de error genérico | Averiguar qué usuarios existen. |
 | Cierre por inactividad (15 min) | Sesiones olvidadas abiertas. |
-| Páginas sin caché | Ver la página con “atrás” después de cerrar sesión. |
+| Revisión de sesión al volver con “atrás” | Ver la página después de cerrar sesión. |
+
+> Nota: como `registrohorarios.html` es un archivo HTML, quien la protege es `sesion.js`
+> preguntando a `sesion.php`. Los datos sensibles (usuarios, contraseñas, sesión) siempre
+> se quedan en el servidor, en PHP.
 
 ---
 
-## 7. Pruebas realizadas
+## 7. Pruebas a realizar
 
-| Prueba | Resultado |
+| Prueba | Resultado esperado |
 |--------|-----------|
-| Abrir `registrohorarios.php` sin iniciar sesión | Redirige al login ✅ |
+| Abrir `registrohorarios.html` sin iniciar sesión | Redirige al login ✅ |
 | Contraseña incorrecta | “Usuario o contraseña incorrectos” ✅ |
 | 5 intentos fallidos | Bloqueo de 5 minutos ✅ |
 | Usuario y contraseña correctos | Entra a la página principal ✅ |

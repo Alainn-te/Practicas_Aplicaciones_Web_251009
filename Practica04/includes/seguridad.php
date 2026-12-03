@@ -1,6 +1,6 @@
 <?php
 /**
- * MecaGest - Funciones de seguridad que usan login.php, logout.php y registrohorarios.php
+ * MecaGest - Funciones de seguridad que usan login.php, logout.php y sesion.php
  */
 
 // Tiempo máximo sin actividad antes de cerrar la sesión (15 minutos).
@@ -28,14 +28,6 @@ function iniciar_sesion(): void
 }
 
 /**
- * Escapa el texto antes de mostrarlo en el HTML (evita XSS).
- */
-function e(?string $texto): string
-{
-    return htmlspecialchars($texto ?? '', ENT_QUOTES, 'UTF-8');
-}
-
-/**
  * Devuelve el token CSRF de la sesión (lo crea si no existe).
  * Sirve para comprobar que el formulario se envió desde nuestra propia página.
  */
@@ -55,25 +47,26 @@ function verificar_csrf($token): bool
 }
 
 /**
- * Se llama al inicio de cada página privada.
- * Si no hay sesión, o pasó demasiado tiempo sin actividad, regresa al login.
+ * Revisa la sesión actual y devuelve su estado:
+ *   'ok'          -> hay usuario y sigue activo (se renueva el tiempo de inactividad)
+ *   'requerida'   -> nadie ha iniciado sesión
+ *   'inactividad' -> pasó demasiado tiempo sin actividad (la sesión se cierra)
  */
-function requerir_login(): void
+function estado_sesion(): string
 {
     iniciar_sesion();
 
     if (empty($_SESSION['usuario'])) {
-        header('Location: login.php?motivo=requerida');
-        exit;
+        return 'requerida';
     }
 
     if (time() - $_SESSION['ultimo_movimiento'] > TIEMPO_INACTIVIDAD) {
         cerrar_sesion();
-        header('Location: login.php?motivo=inactividad');
-        exit;
+        return 'inactividad';
     }
 
     $_SESSION['ultimo_movimiento'] = time();
+    return 'ok';
 }
 
 /**
@@ -87,8 +80,8 @@ function cerrar_sesion(): void
 }
 
 /**
- * Evita que el navegador guarde las páginas privadas en caché
- * (así el botón "atrás" no muestra la página después de cerrar sesión).
+ * Evita que el navegador guarde en caché las respuestas de PHP
+ * (así nunca se lee un estado de sesión viejo).
  */
 function sin_cache(): void
 {

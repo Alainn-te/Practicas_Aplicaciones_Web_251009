@@ -1,17 +1,5 @@
-<?php
-/**
- * MecaGest - Página principal (protegida).
- * Solo se muestra si existe una sesión válida; si no, requerir_login() redirige a login.php
- */
-
-require_once __DIR__ . '/includes/seguridad.php';
-
-requerir_login();
-sin_cache();
-$csrf = token_csrf();
-?>
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="verificando-sesion">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -19,6 +7,8 @@ $csrf = token_csrf();
     <title>MecaGest: Formulario de Registro de Nuevos Usuarios</title>
     <link rel="stylesheet" href="styless/stylemeca.css">
     <link rel="stylesheet" href="styless/sesion.css">
+    <!-- sesion.js pregunta a sesion.php si hay sesión iniciada; si no, regresa a login.html -->
+    <script src="sesion.js" defer></script>
     <script src="domicilios.js" defer></script>
     <script src="registroscript.js" defer>
      </script>
@@ -28,13 +18,11 @@ $csrf = token_csrf();
     <!-- Barra de sesión: usuario autenticado y botón para cerrar sesión -->
     <div class="user-bar">
         <span>
-            👤 Sesión iniciada como <strong><?= e($_SESSION['nombre']) ?></strong>
-            <span class="user-meta">
-                (<?= e($_SESSION['usuario']) ?>)
-            </span>
+            👤 Sesión iniciada como <strong id="sesionNombre"></strong>
+            <span class="user-meta">(<span id="sesionUsuario"></span>)</span>
         </span>
         <form method="post" action="logout.php">
-            <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+            <input type="hidden" name="csrf_token" id="logoutToken" value="">
             <button type="submit" class="btn-logout">Cerrar sesión</button>
         </form>
     </div>

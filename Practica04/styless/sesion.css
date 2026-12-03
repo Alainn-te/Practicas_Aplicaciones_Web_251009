@@ -1,4 +1,10 @@
-/* MecaGest - Barra de sesión mostrada en la página principal (registrohorarios.php) */
+/* MecaGest - Barra de sesión mostrada en la página principal (registrohorarios.html) */
+
+/* La página queda oculta hasta que sesion.js confirma que hay sesión iniciada */
+.verificando-sesion body {
+  visibility: hidden;
+}
+
 .user-bar {
   display: flex;
   flex-wrap: wrap;
