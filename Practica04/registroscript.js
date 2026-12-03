@@ -28,6 +28,7 @@
     usuarioMin: 4,          // longitud mínima del nombre de usuario
     usuarioMax: 20,         // longitud máxima del nombre de usuario
     passwordMin: 8,         // longitud mínima de la contraseña
+    edadMinima: 18,         // edad mínima para poder registrarse
     fotoMaxMB: 2,           // tamaño máximo de la foto de perfil
     constanciaMaxMB: 5,     // tamaño máximo de la constancia fiscal (PDF)
     qrMaxMB: 1,             // tamaño máximo de la imagen del QR de WhatsApp
@@ -426,12 +427,18 @@
         } else {
           edadCalculada = anios;
           const unidad = anios === 1 ? 'año' : 'años';
-          const condicion = anios >= 18 ? 'Mayor de edad' : 'Menor de edad';
-          mostrarEdad(`${anios} ${unidad} · ${condicion}`, false);
+          if (anios >= CONFIG.edadMinima) {
+            mostrarEdad(`${anios} ${unidad} · Mayor de edad`, false);
+          } else {
+            // Menor de edad: se avisa en rojo y el paso queda bloqueado (campo inválido).
+            mensaje = `Debes ser mayor de edad (${CONFIG.edadMinima} años o más) para registrarte.`;
+            mostrarEdad(`${anios} ${unidad} · MENOR DE EDAD`, true);
+          }
         }
       }
       marcar(fechaNac, mensaje);
     }
+    const esMenorDeEdad = () => edadCalculada !== null && edadCalculada < CONFIG.edadMinima;
     // Sin atributo "max": el calendario deja elegir fechas futuras y se avisa en rojo.
     fechaNac.addEventListener('input', actualizarEdad);
     fechaNac.addEventListener('change', actualizarEdad);
@@ -505,6 +512,30 @@
     }
     pass.addEventListener('input', validarPassword);
     pass2.addEventListener('input', validarConfirmacion);
+
+    /* ---------- Botón "ojito": mostrar / ocultar contraseña ---------- */
+    const botonesOjo = $$('.btn-ojo', form);
+    function ponerVisible(boton, visible) {
+      const input = campo(boton.dataset.ojo);
+      if (!input) return;
+      input.type = visible ? 'text' : 'password';
+      const texto = visible ? 'Ocultar contraseña' : 'Mostrar contraseña';
+      boton.setAttribute('aria-pressed', String(visible));
+      boton.setAttribute('aria-label', texto);
+      boton.title = texto;
+    }
+    botonesOjo.forEach((boton) => {
+      boton.addEventListener('click', (e) => {
+        e.preventDefault();
+        const input = campo(boton.dataset.ojo);
+        if (!input) return;
+        ponerVisible(boton, input.type === 'password');
+        input.focus({ preventScroll: true });
+        Sonido.tocar('click');
+      });
+    });
+    // Vuelve a ocultar todas las contraseñas (al enviar o limpiar).
+    const ocultarContrasenas = () => botonesOjo.forEach((b) => ponerVisible(b, false));
 
     /* ---------- Código postal: 5 dígitos ---------- */
     function validarCP() {
@@ -677,6 +708,53 @@
       validarObligatorios(); // al final: pisa el mensaje de los campos vacíos
     }
 
+    /* ---------- Barra de progreso ----------
+       Se llena según los campos obligatorios que ya están llenos y son válidos
+       (más la casilla de términos). Debajo marca qué pasos ya se completaron. */
+    const progresoBarra = campo('progresoBarra');
+    const progresoRelleno = campo('progresoRelleno');
+    const progresoTexto = campo('progresoTexto');
+    const progresoPaso = campo('progresoPaso');
+    const progresoPasos = $$('#progresoPasos li');
+
+    function actualizarProgreso() {
+      if (!progresoBarra) return;
+
+      // Un campo ya lleno no debe conservar el aviso viejo de «Completa el campo».
+      obligatorios.forEach(([el]) => {
+        if (el.value.trim() && el.validationMessage.startsWith('Completa el campo')) marcar(el, '');
+      });
+
+      const listos = obligatorios.filter(([el]) => el.value.trim() && el.validity.valid).length
+        + (terminos && terminos.checked ? 1 : 0);
+      const total = obligatorios.length + (terminos ? 1 : 0);
+      const porcentaje = Math.round((listos / total) * 100);
+
+      progresoRelleno.style.width = `${porcentaje}%`;
+      progresoBarra.setAttribute('aria-valuenow', String(porcentaje));
+      progresoBarra.classList.toggle('completo', porcentaje === 100);
+      progresoTexto.textContent = `${porcentaje}%`;
+
+      if (terminado) {
+        progresoPaso.textContent = porcentaje === 100
+          ? '¡Listo! Ya puedes enviar tu solicitud'
+          : 'Último paso · Acepta los términos y envía';
+      } else {
+        const leyenda = $('legend', fieldsets[paso]);
+        progresoPaso.textContent = `Paso ${paso + 1} de ${fieldsets.length} · ${leyenda ? leyenda.textContent : ''}`;
+      }
+
+      progresoPasos.forEach((li, i) => {
+        li.classList.toggle('hecho', terminado || i < paso);
+        li.classList.toggle('actual', !terminado && i === paso);
+      });
+    }
+
+    // Se recalcula cada vez que se escribe o cambia algo (después de las validaciones de cada campo).
+    form.addEventListener('input', actualizarProgreso);
+    form.addEventListener('change', actualizarProgreso);
+    form.addEventListener('focusout', actualizarProgreso);
+
     /* ---------- Asistente por pasos ---------- */
     function aplicarPaso() {
       // Los pasos posteriores al activo quedan deshabilitados.
@@ -687,6 +765,7 @@
       // Términos y envío solo se habilitan al completar el último paso.
       if (terminos) terminos.disabled = !terminado;
       if (botonEnviar) botonEnviar.disabled = !terminado;
+      actualizarProgreso();
     }
 
     const primerInvalido = (contenedor) =>
@@ -694,7 +773,22 @@
 
     function irAlSiguiente(i) {
       ejecutarValidaciones();
-      const invalido = primerInvalido(fieldsets[i]);
+      actualizarProgreso();
+
+      // Menor de edad: no se puede avanzar a ningún otro paso.
+      if (esMenorDeEdad()) {
+        Sonido.tocar('error');
+        window.alert(`No puedes continuar con el registro: debes ser mayor de edad (${CONFIG.edadMinima} años o más).`);
+        fechaNac.focus();
+        if (typeof fechaNac.scrollIntoView === 'function') {
+          fechaNac.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return;
+      }
+
+      // Revisa este paso y los anteriores (por si se modificó un paso ya completado).
+      let invalido = null;
+      for (let j = 0; j <= i && !invalido; j++) invalido = primerInvalido(fieldsets[j]);
       if (invalido) {
         Sonido.tocar('error');
         invalido.reportValidity();
@@ -811,6 +905,7 @@
       setTimeout(() => {
         paso = 0;
         terminado = false;
+        ocultarContrasenas();
         sincronizarRedes();
         ejecutarValidaciones();
         aplicarPaso();

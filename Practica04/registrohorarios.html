@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title>MecaGest: Formulario de Registro de Nuevos Usuarios</title>
-    <link rel="stylesheet" href="styless/stylemeca.css">
+    <link rel="stylesheet" href="styless/stylemeca.css?v=3">
     <link rel="stylesheet" href="styless/sesion.css">
     <!-- sesion.js pregunta a sesion.php si hay sesión iniciada; si no, regresa a login.html -->
     <script src="sesion.js" defer></script>
     <script src="domicilios.js" defer></script>
-    <script src="registroscript.js" defer>
+    <script src="registroscript.js?v=2" defer>
      </script>
 </head>
 <body>
@@ -54,6 +54,24 @@
 
     <main>
         <form action="" method="post" id="registro" class="panel">
+            <!-- Barra de progreso del registro (la actualiza registroscript.js) -->
+            <div class="progreso-registro" id="progresoRegistro">
+                <div class="progreso-cabecera">
+                    <span id="progresoPaso">Paso 1 de 4 · Datos Personales</span>
+                    <strong id="progresoTexto">0%</strong>
+                </div>
+                <div class="progreso-barra" role="progressbar" aria-label="Progreso del registro"
+                     aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progresoBarra">
+                    <div class="progreso-relleno" id="progresoRelleno"></div>
+                </div>
+                <ol class="progreso-pasos" id="progresoPasos">
+                    <li>Personales</li>
+                    <li>Contacto</li>
+                    <li>Acceso</li>
+                    <li>Ubicación</li>
+                </ol>
+            </div>
+
             <fieldset>
                 <legend>Datos Personales</legend>
                 <label for="tituloCortesia">Título de Cortesía:</label>
@@ -141,11 +159,25 @@
                 <br>
                 <br>
                 <label for="contraseña">Contraseña:</label>
-                <input type="password" id="contraseña" placeholder="******" required>
+                <span class="campo-pass">
+                    <input type="password" id="contraseña" placeholder="******" required>
+                    <button type="button" class="btn-ojo" data-ojo="contraseña"
+                            aria-label="Mostrar contraseña" aria-pressed="false" title="Mostrar contraseña">
+                        <svg class="ojo-abierto" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <svg class="ojo-cerrado" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                    </button>
+                </span>
                 <br>
                 <br>
                 <label for="confirmarContraseña">Confirmar Contraseña:</label>
-                <input type="password" id="confirmarContraseña" placeholder="******" required>
+                <span class="campo-pass">
+                    <input type="password" id="confirmarContraseña" placeholder="******" required>
+                    <button type="button" class="btn-ojo" data-ojo="confirmarContraseña"
+                            aria-label="Mostrar contraseña" aria-pressed="false" title="Mostrar contraseña">
+                        <svg class="ojo-abierto" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <svg class="ojo-cerrado" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                    </button>
+                </span>
             <br>
             <br>
             <button type="button" id="btnSiguiente3" class="btn-siguiente">Siguiente</button>

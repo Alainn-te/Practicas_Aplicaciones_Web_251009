@@ -56,7 +56,14 @@ index.html ──► login.html ──(formulario POST)──► login.php
 ## 3. Cómo ejecutarlo
 
 **Con XAMPP:** copia la carpeta `Practica04` en `C:\xampp\htdocs\`, inicia Apache y abre
-`http://localhost/Practica04/`.
+`http://localhost/Practica04/` (Apache usa el puerto 80, por eso no lleva `:8000`).
+
+En lugar de copiarla, se puede crear un **enlace** para que Apache use la carpeta del
+repositorio y los cambios se vean al instante:
+
+```powershell
+New-Item -ItemType Junction -Path C:\xampp\htdocs\Practica04 -Target "<ruta del repositorio>\Practica04"
+```
 
 **Con PHP instalado:** desde la carpeta `Practica04`:
 
