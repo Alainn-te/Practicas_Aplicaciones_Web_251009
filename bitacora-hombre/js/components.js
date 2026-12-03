@@ -17,8 +17,7 @@ function Header(c) {
   $("#totalEventos").textContent = c.dias.reduce((n, d) => n + d.eventos.filter(e => e.tipo !== "receso").length, 0);
   $("#autor").innerHTML = `<span class="rail__label">Bitácora de</span>
     <strong>${c.autor.nombre}</strong>
-    <span>${c.autor.grupo}</span>
-    <span>${c.autor.equipo}</span>`;
+    <span>${c.autor.grupo}</span>`;
 }
 
 /* Componente: botón de día en la navegación lateral */
@@ -71,15 +70,6 @@ function DayPanel(dia, d, counter, onOpen) {
   return s;
 }
 
-/* Componente: galería de evidencia (con espacios vacíos si aún no hay fotos) */
-function Evidence(ev) {
-  const g = el("div", "gallery");
-  (ev.evidencia || []).forEach(f => g.append(el("figure", "", `<img src="${f.src}" alt="${f.pie || ev.titulo}" loading="lazy"><figcaption>${f.pie || ""}</figcaption>`)));
-  if (!ev.evidencia || !ev.evidencia.length)
-    for (let i = 0; i < 2; i++) g.append(el("div", "slot", `<span>+</span>Agrega tu foto en img/<br>y enlázala en data.js`));
-  return g;
-}
-
 /* Componente: expediente (modal de detalle) */
 function Modal(ev, num) {
   const m = el("article", "m");
@@ -97,11 +87,9 @@ function Modal(ev, num) {
         <div class="m__tags">${ev.tags.map(t => `<span>#${t}</span>`).join("")}</div>
       </section>
       <section class="m__col">
-        <h3>Mi reflexión</h3>
-        <p class="m__note ${ev.reflexion ? "" : "is-empty"}">${ev.reflexion || "Escribe aquí lo que aprendiste (campo «reflexion» en data.js)."}</p>
-        <h3>Evidencia</h3>
+        <h3>Descripción</h3>
+        <p class="m__note">${ev.descripcion || ev.resumen}</p>
       </section>
     </div>`;
-  m.querySelectorAll(".m__col")[1].append(Evidence(ev));
   return m;
 }
