@@ -28,6 +28,11 @@
 .m__tags span{font:400 .7rem var(--mono);color:var(--steel);border:1px solid var(--line-2);border-radius:2px;padding:.2rem .55rem}
 .m__note{border-left:2px solid var(--accent);padding:.4rem 0 .4rem 1rem;font-size:.92rem;line-height:1.65;white-space:pre-line;color:var(--ink)}
 .m__note.is-empty{color:var(--ink-3);font-style:italic}
+.m__note--reto{background:var(--accent-soft);padding-right:1rem}
+.m__part{color:var(--accent)}
+.m__interes{list-style:none;display:flex;flex-direction:column;gap:.45rem}
+.m__interes li{position:relative;padding-left:1.1rem;font-size:.9rem;line-height:1.5;color:var(--ink-2)}
+.m__interes li::before{content:"";position:absolute;left:0;top:.6em;width:6px;height:6px;background:var(--accent);transform:rotate(45deg)}
 
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.6rem}
 .gallery figure{overflow:hidden;border:1px solid var(--line-2);border-radius:var(--radius);background:var(--surface)}

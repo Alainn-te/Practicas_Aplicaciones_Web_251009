@@ -26,3 +26,8 @@
 .card__title{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card__speaker{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card__sum{-webkit-line-clamp:2}
+
+/* Actividades en las que participé */
+.card--part{border-color:rgba(213,162,83,.28)}
+.card__right{display:inline-flex;align-items:center;gap:.55rem}
+.card__part{display:inline-flex;align-items:center;gap:.3rem;font:500 .62rem var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--bg);background:var(--accent);padding:.18rem .5rem;border-radius:2px}
