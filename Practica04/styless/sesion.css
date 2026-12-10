@@ -51,3 +51,9 @@
   background: #ff6b1a;
   outline: none;
 }
+
+/* Enlace "Iniciar sesión" en la página de crear cuenta (mismo estilo que el botón) */
+a.btn-logout {
+  display: inline-block;
+  text-decoration: none;
+}

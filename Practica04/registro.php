@@ -1,7 +1,10 @@
 <?php
 /**
  * MecaGest - Registro de nuevos usuarios (solo PHP, responde JSON).
- * Solo el perfil "admin" puede usarlo (apartado "registro").
+ * Lo pueden usar:
+ *   - el perfil "admin" con sesión iniciada (apartado "registro"), y
+ *   - cualquier persona SIN sesión, desde "Crear cuenta" del login.
+ * La cuenta nueva siempre se crea con el perfil "cliente" y ya puede iniciar sesión.
  *
  *   GET  registro.php?usuario=FelixAlain  -> { "ok": true, "disponible": true|false }
  *   POST registro.php (FormData del formulario #registro, header X-CSRF-Token)
@@ -13,9 +16,10 @@
  */
 require_once __DIR__ . '/includes/api.php';
 
-$sesion = iniciar_api('registro');
+$sesion = iniciar_api('registro', true);
 
 const EDAD_MINIMA   = 18;
+const TEL_DIGITOS   = 10;
 const QR_MAX_MB     = 1;
 const TITULOS       = ['Sr.', 'Sra.', 'Stra.', 'Ing.', 'Lic.', 'Mtr.', 'Ninguno de los anteriores'];
 const GENEROS       = ['M', 'F', 'X'];
@@ -126,9 +130,8 @@ if ($d['email'] !== '' && (!filter_var($d['email'], FILTER_VALIDATE_EMAIL) || st
     $errores['email'] = 'Escribe un correo electrónico válido.';
 }
 
-$digitos = preg_replace('/\D/', '', $d['telefono']);
-if ($d['telefono'] !== '' && (!preg_match('/^[\d+()\s-]+$/', $d['telefono']) || strlen($digitos) < 7 || strlen($digitos) > 15)) {
-    $errores['numeroTelefonico'] = 'El teléfono debe tener entre 7 y 15 dígitos.';
+if ($d['telefono'] !== '' && !preg_match('/^\d{' . TEL_DIGITOS . '}$/', $d['telefono'])) {
+    $errores['numeroTelefonico'] = 'El número telefónico debe tener exactamente ' . TEL_DIGITOS . ' dígitos.';
 }
 
 $esHora = fn(string $h): bool => (bool) preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $h);
@@ -206,22 +209,38 @@ if ($qr) {
     }
 }
 
+$hash = password_hash($d['pass'], PASSWORD_DEFAULT);
+$nombreCompleto = mb_substr(trim("{$d['nombre']} {$d['apPaterno']} {$d['apMaterno']}"), 0, 100);
+
 try {
+    $pdo->beginTransaction();
+
+    // 1. La cuenta para iniciar sesión (perfil cliente).
+    $pdo->prepare('INSERT INTO usuarios (usuario, nombre, rol, password) VALUES (?, ?, \'cliente\', ?)')
+        ->execute([$d['usuario'], $nombreCompleto, $hash]);
+
+    // 2. Los datos completos del registro.
     $insertar = $pdo->prepare(
         'INSERT INTO solicitudes_registro
             (titulo, nombre, apellido_paterno, apellido_materno, genero, fecha_nacimiento, edad, email,
              telefono, horario_inicio, horario_fin, facebook, linkedin, whatsapp_qr, usuario, password,
-             direccion, pais, estado, ciudad, codigo_postal, registrado_por)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             direccion, pais, estado, ciudad, codigo_postal, estatus, registrado_por)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'aprobada\', ?)'
     );
     $insertar->execute([
         $d['titulo'], $d['nombre'], $d['apPaterno'], $d['apMaterno'] !== '' ? $d['apMaterno'] : null,
         $d['genero'], $d['fechaNac'], $edad, $d['email'], $d['telefono'], $d['horaIni'], $d['horaFin'],
         $d['facebook'] !== '' ? $d['facebook'] : null, $d['linkedin'] !== '' ? $d['linkedin'] : null,
-        $archivoQr, $d['usuario'], password_hash($d['pass'], PASSWORD_DEFAULT),
-        $d['direccion'], $d['pais'], $d['estado'], $d['ciudad'], $d['cp'], $sesion['usuario'],
+        $archivoQr, $d['usuario'], $hash,
+        $d['direccion'], $d['pais'], $d['estado'], $d['ciudad'], $d['cp'],
+        $sesion['usuario'] ?? $d['usuario'], // sin sesión: la persona se registró a sí misma
     ]);
+
+    $pdo->commit();
 } catch (PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     borrar_archivo($archivoQr, 'qr');
     if ($e->getCode() === '23000') { // llave duplicada: otro registro ganó ese usuario
         responder(422, ['ok' => false, 'errores' => ['usuario' => 'Ese nombre de usuario ya está en uso. Elige otro.']]);
@@ -229,4 +248,4 @@ try {
     responder(500, ['ok' => false, 'mensaje' => 'No se pudo guardar la solicitud. Inténtalo de nuevo.']);
 }
 
-responder(201, ['ok' => true, 'id' => (int) $pdo->lastInsertId()]);
+responder(201, ['ok' => true, 'usuario' => $d['usuario']]);

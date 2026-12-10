@@ -33,6 +33,7 @@
     usuarioMax: 20,         // longitud máxima del nombre de usuario
     passwordMin: 8,         // longitud mínima de la contraseña
     edadMinima: 18,         // edad mínima para poder registrarse
+    telefonoDigitos: 10,    // el número telefónico debe tener exactamente 10 dígitos
     fotoMaxMB: 2,           // tamaño máximo de la foto de perfil
     constanciaMaxMB: 5,     // tamaño máximo de la constancia fiscal (PDF)
     qrMaxMB: 1,             // tamaño máximo de la imagen del QR de WhatsApp
@@ -57,6 +58,9 @@
   const pad2 = (n) => String(n).padStart(2, '0');
   const aFechaISO = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   const aFechaHoraISO = (d) => `${aFechaISO(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+  // true cuando la página se abrió desde "Crear cuenta" del login (sin sesión).
+  let modoPublico = false;
 
   // Lectura / escritura segura en localStorage (no truena si está bloqueado).
   const Almacen = {
@@ -508,14 +512,14 @@
       email.value = email.value.trim().toLowerCase();
     });
 
-    /* ---------- Teléfono: solo dígitos y símbolos habituales ---------- */
+    /* ---------- Teléfono: exactamente 10 dígitos (solo números) ---------- */
+    tel.maxLength = CONFIG.telefonoDigitos;
     function validarTelefono() {
-      const digitos = tel.value.replace(/\D/g, '');
-      marcar(tel, tel.value && (digitos.length < 7 || digitos.length > 15)
-        ? 'El teléfono debe tener entre 7 y 15 dígitos.' : '');
+      marcar(tel, tel.value && !new RegExp(`^\\d{${CONFIG.telefonoDigitos}}$`).test(tel.value)
+        ? `El número telefónico debe tener exactamente ${CONFIG.telefonoDigitos} dígitos.` : '');
     }
     tel.addEventListener('input', () => {
-      tel.value = tel.value.replace(/[^\d+()\s-]/g, '');
+      tel.value = tel.value.replace(/\D/g, '').slice(0, CONFIG.telefonoDigitos);
       validarTelefono();
     });
 
@@ -1020,7 +1024,17 @@
 
       try {
         await Api.enviarArchivos('registro.php', datosDelFormulario());
-        avisar(`¡Solicitud enviada! Gracias, ${nombre.value.trim()}. Revisaremos tus datos para activar tu cuenta.`, 'ok');
+        const nuevoUsuario = usuario.value.trim();
+
+        if (modoPublico) {
+          // Cuenta creada desde el login: se regresa al login con el usuario ya escrito.
+          avisar(`¡Cuenta creada! Bienvenido, ${nombre.value.trim()}. Ya puedes iniciar sesión con tu usuario «${nuevoUsuario}».`, 'ok');
+          try { sessionStorage.setItem('mecagest_usuario', nuevoUsuario); } catch (err) { /* sin storage */ }
+          window.location.replace('login.html?motivo=registrado');
+          return;
+        }
+
+        avisar(`¡Usuario registrado! ${nombre.value.trim()} ya puede iniciar sesión con el usuario «${nuevoUsuario}».`, 'ok');
         reinicioInterno = true;
         form.reset();
         reinicioInterno = false;
@@ -1619,6 +1633,7 @@
      =================================================================== */
   function iniciarModulos(sesion) {
     Api.csrf = sesion.csrf || '';
+    modoPublico = sesion.estado === 'publico';
     // Las preferencias de "Ajustes" se guardan por usuario.
     CLAVES.ajustes = `${CLAVES.ajustes}_${sesion.usuario}`;
 

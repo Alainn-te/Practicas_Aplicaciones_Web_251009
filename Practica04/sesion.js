@@ -8,6 +8,10 @@
  *     (admin, gerente o cliente), muestra su nombre y prepara "Cerrar sesión".
  * Mientras se revisa, la página permanece oculta (clase "verificando-sesion" en <html>).
  *
+ * Modo "Crear cuenta": si la página se abre como registrohorarios.html?modo=registro
+ * (enlace del login) y NO hay sesión, solo se deja el formulario de Registro para que
+ * la persona cree su cuenta (se guarda como perfil "cliente").
+ *
  * registroscript.js espera a window.MECAGEST_SESION (una promesa con los datos de
  * la sesión) para iniciar solo los apartados que quedaron en la página.
  *
@@ -23,6 +27,8 @@
     gerente: ['Panel del Gerente', 'Consulta citas, solicita herramientas y administra tu cuenta.'],
     cliente: ['Panel del Cliente', 'Consulta y agenda tus citas, y administra tu cuenta.']
   };
+
+  var modoRegistro = new URLSearchParams(window.location.search).get('modo') === 'registro';
 
   var resolver;
   window.MECAGEST_SESION = new Promise(function (ok) { resolver = ok; });
@@ -56,6 +62,29 @@
     }
   }
 
+  // Página pública para crear una cuenta: solo el formulario de Registro.
+  function activarModoRegistro(datos) {
+    aplicarPermisos({ rol: 'publico', apartados: ['registro'] });
+
+    var p = document.querySelector('header p');
+    if (p) p.textContent = 'Complete los campos para crear su cuenta en el sistema.';
+
+    // La barra superior invita a volver al login en lugar de "Cerrar sesión".
+    var barra = document.querySelector('.user-bar');
+    if (barra) {
+      var texto = document.createElement('span');
+      texto.textContent = '📝 Crear cuenta nueva';
+      var volver = document.createElement('a');
+      volver.href = 'login.html';
+      volver.className = 'btn-logout';
+      volver.textContent = 'Ya tengo cuenta · Iniciar sesión';
+      barra.replaceChildren(texto, volver);
+    }
+
+    document.documentElement.classList.remove('verificando-sesion');
+    resolver({ estado: 'publico', usuario: '', apartados: ['registro'], csrf: datos.csrf });
+  }
+
   var primeraVez = true;
 
   function revisarSesion() {
@@ -66,6 +95,15 @@
       })
       .then(function (datos) {
         if (datos.estado !== 'ok') {
+          if (modoRegistro && primeraVez) {
+            primeraVez = false;
+            activarModoRegistro(datos);
+            return;
+          }
+          if (modoRegistro) {
+            document.documentElement.classList.remove('verificando-sesion');
+            return;
+          }
           // 'requerida' o 'inactividad'
           window.location.replace('login.html?motivo=' + encodeURIComponent(datos.estado));
           return;

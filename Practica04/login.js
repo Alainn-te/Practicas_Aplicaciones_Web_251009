@@ -19,6 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
     requerida: 'Inicia sesión para acceder al sistema.',
     inactividad: 'Tu sesión se cerró por inactividad. Vuelve a iniciar sesión.',
     salida: 'Cerraste sesión correctamente.',
+    registrado: 'Tu cuenta se creó correctamente. Ya puedes iniciar sesión.',
   };
   const ERRORES = {
     credenciales: 'Usuario o contraseña incorrectos.',
@@ -48,7 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Si hubo error, se vuelve a escribir el usuario que se intentó (se guardó al enviar).
   try {
     const anterior = sessionStorage.getItem('mecagest_usuario');
-    if (codigoError && anterior) {
+    if ((codigoError || codigoAviso === 'registrado') && anterior) {
       usuario.value = anterior;
       pass.focus();
     }

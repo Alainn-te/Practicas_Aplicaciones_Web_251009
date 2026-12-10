@@ -17,32 +17,36 @@ function responder(int $codigo, array $datos): void
 
 /**
  * Prepara la respuesta JSON y exige:
- *   - una sesión activa (401 si no hay o expiró),
+ *   - una sesión activa (401 si no hay o expiró), salvo que $publico sea true,
  *   - permiso para el apartado (403 si el perfil no lo tiene),
  *   - el token CSRF en las peticiones POST (403 si falta o no coincide).
- * Devuelve los datos del usuario de la sesión.
+ * Devuelve los datos del usuario de la sesión ('usuario' => null si es público sin sesión).
  */
-function iniciar_api(string $apartado): array
+function iniciar_api(string $apartado, bool $publico = false): array
 {
     sin_cache();
     header('Content-Type: application/json; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
 
     $estado = estado_sesion();
-    if ($estado !== 'ok') {
+    if ($estado === 'ok') {
+        $rol = $_SESSION['rol'] ?? '';
+        if (!puede($rol, $apartado)) {
+            responder(403, ['ok' => false, 'mensaje' => 'Tu perfil no tiene permiso para usar este apartado.']);
+        }
+        $datos = ['usuario' => $_SESSION['usuario'], 'rol' => $rol];
+    } elseif ($publico) {
+        iniciar_sesion(); // por si estado_sesion() cerró una sesión vieja
+        $datos = ['usuario' => null, 'rol' => null];
+    } else {
         responder(401, ['ok' => false, 'estado' => $estado, 'mensaje' => 'Tu sesión terminó. Vuelve a iniciar sesión.']);
-    }
-
-    $rol = $_SESSION['rol'] ?? '';
-    if (!puede($rol, $apartado)) {
-        responder(403, ['ok' => false, 'mensaje' => 'Tu perfil no tiene permiso para usar este apartado.']);
     }
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verificar_csrf($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null)) {
         responder(403, ['ok' => false, 'mensaje' => 'La página caducó. Recárgala e inténtalo de nuevo.']);
     }
 
-    return ['usuario' => $_SESSION['usuario'], 'rol' => $rol];
+    return $datos;
 }
 
 /** Abre la base de datos o responde 503 con un mensaje claro. */

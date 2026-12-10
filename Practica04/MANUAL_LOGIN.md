@@ -35,6 +35,17 @@ Este manual explica cómo funciona el inicio de sesión que protege la página p
 | 🔧 Herramientas (pedir herramienta) | ✅ | ✅ | ❌ |
 | 👤 Mi Cuenta / ⚙️ Ajustes | ✅ | ✅ | ✅ |
 
+**Crear cuenta desde el login:** el enlace *"¿No tienes cuenta? Crear cuenta / Registrar nuevo
+usuario"* abre `registrohorarios.html?modo=registro`, que muestra **solo** el formulario de Registro
+sin iniciar sesión. Al terminar se crea la cuenta con el perfil **cliente** y se regresa al login
+con el usuario ya escrito. El administrador también puede registrar usuarios desde su apartado
+Registro (se crean igual, como clientes).
+
+**Reglas del registro** (se revisan en la página y otra vez en `registro.php`):
+- Número telefónico: **exactamente 10 dígitos**, solo números.
+- Edad: **18 años o más**. Si es menor de edad no deja pasar del primer paso y el servidor
+  también rechaza el registro.
+
 > El cliente **no puede pedir herramientas**: no ve el apartado y, aunque intentara
 > mandar la petición desde la consola del navegador, `herramientas.php` la rechaza (403).
 
@@ -285,6 +296,9 @@ después de cerrar sesión, `sesion.js` vuelve a revisar y manda al login.
 | Entrar como `cliente` / `alain_5007` | No ve Registro ni Herramientas ✅ |
 | Cliente manda la petición a `herramientas.php` desde la consola | 403 “Tu perfil no tiene permiso” ✅ |
 | Registrar un usuario que ya existe | “Ese nombre de usuario ya está en uso” ✅ |
+| Crear cuenta desde el login y luego entrar con ella | Entra como Cliente ✅ |
+| Teléfono con menos o más de 10 dígitos | “Debe tener exactamente 10 dígitos” ✅ |
+| Fecha de nacimiento de un menor de edad | No deja avanzar del primer paso ✅ |
 | MySQL apagado | “No se pudo conectar con la base de datos” ✅ |
 | 5 intentos fallidos | Bloqueo de 5 minutos ✅ |
 | Usuario y contraseña correctos | Entra a la página principal ✅ |
