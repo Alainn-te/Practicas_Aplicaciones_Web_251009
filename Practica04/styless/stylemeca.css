@@ -151,6 +151,7 @@ header p {
 
 /* Botón activo */
 #tab-registro:checked ~ .menu label[for="tab-registro"],
+#tab-usuarios:checked ~ .menu label[for="tab-usuarios"],
 #tab-citas:checked ~ .menu label[for="tab-citas"],
 #tab-agendar:checked ~ .menu label[for="tab-agendar"],
 #tab-herramientas:checked ~ .menu label[for="tab-herramientas"],
@@ -164,6 +165,7 @@ header p {
 
 /* Foco con teclado */
 #tab-registro:focus-visible ~ .menu label[for="tab-registro"],
+#tab-usuarios:focus-visible ~ .menu label[for="tab-usuarios"],
 #tab-citas:focus-visible ~ .menu label[for="tab-citas"],
 #tab-agendar:focus-visible ~ .menu label[for="tab-agendar"],
 #tab-herramientas:focus-visible ~ .menu label[for="tab-herramientas"],
@@ -195,6 +197,7 @@ main br {
 
 /* Solo se muestra la sección elegida en el menú */
 #tab-registro:checked ~ main #registro,
+#tab-usuarios:checked ~ main #usuarios,
 #tab-citas:checked ~ main #citas,
 #tab-agendar:checked ~ main #agendar,
 #tab-herramientas:checked ~ main #herramientas,
@@ -852,4 +855,123 @@ input[type="submit"]:disabled,
 #registro fieldset,
 #registro > input[type="checkbox"] {
   scroll-margin-top: 13.5rem;
+}
+
+/* =====================================================================
+   Mejoras por perfil (citas, usuarios, herramientas, vehículos)
+   Usan la misma paleta, bordes y botones del resto de la página.
+   ===================================================================== */
+
+/* Botón secundario: mismo estilo que "Limpiar Formularios" */
+.btn-secundario {
+  background: transparent;
+  color: var(--dark);
+  border-color: var(--dark);
+  box-shadow: none;
+  margin-left: 0.5rem;
+}
+
+.btn-secundario:hover {
+  background: var(--dark);
+  color: #fff;
+  box-shadow: none;
+}
+
+/* Botones pequeños dentro de las tablas */
+td .btn-mini {
+  padding: 0.3rem 0.75rem;
+  margin: 0.15rem 0.2rem 0.15rem 0;
+  font-size: 0.82rem;
+  border-radius: 8px;
+  box-shadow: 0 3px 8px rgba(255, 107, 26, 0.3);
+}
+
+td .btn-mini.btn-secundario {
+  margin-left: 0;
+  box-shadow: none;
+}
+
+td .btn-mini.peligro {
+  background: transparent;
+  color: #c0392b;
+  border-color: #c0392b;
+  box-shadow: none;
+}
+
+td .btn-mini.peligro:hover {
+  background: #c0392b;
+  color: #fff;
+}
+
+/* Campos dentro de las tablas */
+td select,
+td input[type="number"] {
+  width: auto;
+  min-width: 5rem;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.88rem;
+}
+
+/* Fila de "cargando" o "sin resultados" */
+tr.fila-vacia td {
+  text-align: center !important;
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Texto secundario dentro de una celda (sucursal, vehículo, ...) */
+td small,
+.ayuda {
+  display: block;
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin-top: 0.25rem;
+}
+
+/* Etiquetas de estatus */
+.estatus {
+  display: inline-block;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--dark-3);
+}
+
+.estatus-confirmada,
+.estatus-aprobada,
+.estatus-activo {
+  background: #2e7d32;
+}
+
+.estatus-reprogramada,
+.estatus-solicitada,
+.estatus-pendiente {
+  background: var(--accent-dark);
+}
+
+.estatus-atendida,
+.estatus-entregada {
+  background: #1f5f99;
+}
+
+.estatus-cancelada,
+.estatus-rechazada,
+.estatus-inactivo {
+  background: #c0392b;
+}
+
+/* Bitácora: letra un poco más chica para que quepan más movimientos */
+#tablaBitacora {
+  font-size: 0.85rem;
+}
+
+/* Tablas dentro de tarjetas: ocupan todo el ancho en pantallas grandes
+   (en celular siguen con desplazamiento horizontal, como las demás). */
+@media (min-width: 641px) {
+  fieldset table {
+    display: table;
+  }
 }

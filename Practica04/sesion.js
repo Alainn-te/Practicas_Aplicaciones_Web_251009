@@ -20,12 +20,12 @@
  */
 (function () {
   // Apartado -> id del radio del menú y del panel (como están en el HTML).
-  var APARTADOS = ['registro', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes', 'usuarios'];
+  var APARTADOS = ['registro', 'usuarios', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes'];
 
   // Encabezado de la página según el perfil (el diseño no cambia, solo el texto).
   var ENCABEZADOS = {
-    gerente: ['Panel del Gerente', 'Consulta citas, solicita herramientas y administra tu cuenta.'],
-    cliente: ['Panel del Cliente', 'Consulta y agenda tus citas, y administra tu cuenta.']
+    gerente: ['Panel del Gerente', 'Gestiona las citas del taller, solicita herramientas y administra tu cuenta.'],
+    cliente: ['Panel del Cliente', 'Consulta y agenda tus citas, registra tus vehículos y administra tu cuenta.']
   };
 
   var modoRegistro = new URLSearchParams(window.location.search).get('modo') === 'registro';
@@ -82,7 +82,10 @@
     }
 
     document.documentElement.classList.remove('verificando-sesion');
-    resolver({ estado: 'publico', usuario: '', apartados: ['registro'], csrf: datos.csrf });
+    resolver({
+      estado: 'publico', id: null, usuario: '', rol: 'publico',
+      apartados: ['registro'], permisos: [], csrf: datos.csrf
+    });
   }
 
   var primeraVez = true;
@@ -104,7 +107,7 @@
             document.documentElement.classList.remove('verificando-sesion');
             return;
           }
-          // 'requerida' o 'inactividad'
+          // 'requerida', 'inactividad' o 'desactivada'
           window.location.replace('login.html?motivo=' + encodeURIComponent(datos.estado));
           return;
         }

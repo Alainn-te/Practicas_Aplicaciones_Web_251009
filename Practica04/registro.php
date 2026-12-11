@@ -1,57 +1,64 @@
 <?php
 /**
  * MecaGest - Registro de nuevos usuarios (solo PHP, responde JSON).
+ *
  * Lo pueden usar:
- *   - el perfil "admin" con sesión iniciada (apartado "registro"), y
- *   - cualquier persona SIN sesión, desde "Crear cuenta" del login.
- * La cuenta nueva siempre se crea con el perfil "cliente" y ya puede iniciar sesión.
+ *   - Quien tiene el permiso "apartado.registro" (admin) con sesión iniciada:
+ *     la solicitud queda "pendiente" hasta que se aprueba en la pestaña Usuarios
+ *     (solicitudes.php), donde se elige el perfil.
+ *   - Cualquier persona SIN sesión, desde "Crear cuenta" del login: la cuenta se crea
+ *     de inmediato con el perfil "cliente" y ya puede iniciar sesión.
  *
  *   GET  registro.php?usuario=FelixAlain     -> { "ok": true, "disponible": true|false }
  *   GET  registro.php?email=ana@correo.com   -> { "ok": true, "disponible": true|false }
  *   POST registro.php (FormData del formulario #registro, header X-CSRF-Token)
- *        -> 201 { "ok": true, "id": 5 }
+ *        -> 201 { "ok": true, "id": 5, "usuario": "...", "cuentaCreada": true|false }
  *        -> 422 { "ok": false, "errores": { "<id del campo>": "mensaje", ... } }
+ *        -> 429 { "ok": false, "mensaje" }   (demasiadas cuentas desde el mismo equipo)
  *
  * Las reglas son las mismas que revisa registroscript.js, pero aquí se vuelven a
  * revisar porque lo que manda el navegador siempre se puede alterar.
  */
-require_once __DIR__ . '/includes/api.php';
-require_once __DIR__ . '/includes/validaciones.php';
+require_once __DIR__ . '/includes/api.php';           // incluye validaciones.php
 require_once __DIR__ . '/includes/limites.php';
 
-$sesion = iniciar_api('registro', true);
-$esPublico = $sesion['usuario'] === null; // "Crear cuenta" desde el login, sin sesión
+$sesion = iniciar_api('apartado.registro', true);
+$esPublico = $sesion['id'] === null; // "Crear cuenta" desde el login, sin sesión
 
 const QR_MAX_MB          = 1;
 const REGISTROS_POR_HORA = 5;   // cuentas que se pueden crear desde una misma IP por hora
 const REGIMENES          = ['605', '612', '626', '601', '616'];
 const USOS_CFDI          = ['G01', 'G03', 'S01'];
-const TITULOS       = ['Sr.', 'Sra.', 'Stra.', 'Ing.', 'Lic.', 'Mtr.', 'Ninguno de los anteriores'];
-const GENEROS       = ['M', 'F', 'X'];
-const REGEX_TEXTO   = '/^\p{L}+(?:[ \'’.-]\p{L}+)*$/u';
-const REGEX_USUARIO = '/^[A-Za-z0-9._-]{4,20}$/';
+const TITULOS            = ['Sr.', 'Sra.', 'Srta.', 'Ing.', 'Lic.', 'Mtr.', 'Ninguno de los anteriores'];
+const GENEROS            = ['M', 'F', 'X'];
+const REGEX_TEXTO        = '/^\p{L}+(?:[ \'’.-]\p{L}+)*$/u';
+const REGEX_USUARIO      = '/^[A-Za-z0-9._-]{4,20}$/';
 
-/** ¿El correo ya está registrado? */
-function correo_ocupado(PDO $pdo, string $correo): bool
-{
-    $consulta = $pdo->prepare('SELECT 1 FROM solicitudes_registro WHERE email = ? LIMIT 1');
-    $consulta->execute([$correo]);
-    return (bool) $consulta->fetchColumn();
-}
-
-/** ¿El nombre de usuario ya existe (como usuario del sistema o como solicitud)? */
+/** ¿El nombre de usuario ya existe (como usuario del sistema o en una solicitud pendiente)? */
 function usuario_ocupado(PDO $pdo, string $usuario): bool
 {
     $consulta = $pdo->prepare(
-        'SELECT 1 FROM usuarios WHERE usuario = ? UNION SELECT 1 FROM solicitudes_registro WHERE usuario = ? LIMIT 1'
+        "SELECT 1 FROM usuarios WHERE usuario = ?
+         UNION SELECT 1 FROM solicitudes_registro WHERE usuario = ? AND estatus = 'pendiente' LIMIT 1"
     );
     $consulta->execute([$usuario, $usuario]);
     return (bool) $consulta->fetchColumn();
 }
 
+/** ¿El correo ya es de una cuenta o de una solicitud que no fue rechazada? */
+function correo_ocupado(PDO $pdo, string $correo): bool
+{
+    $consulta = $pdo->prepare(
+        "SELECT 1 FROM usuarios WHERE email = ?
+         UNION SELECT 1 FROM solicitudes_registro WHERE email = ? AND estatus <> 'rechazada' LIMIT 1"
+    );
+    $consulta->execute([$correo, $correo]);
+    return (bool) $consulta->fetchColumn();
+}
+
 $pdo = bd();
 
-// ---------- Consulta: ¿el usuario está disponible? ----------
+// ---------- Consultas: ¿el usuario o el correo están disponibles? ----------
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['email'])) {
     $correo = mb_strtolower(trim((string) $_GET['email']));
     if (!correo_valido($correo)) {
@@ -267,6 +274,8 @@ if ($d['cp'] !== '' && !preg_match('/^\d{5}$/', $d['cp'])) {
 if ($conFactura) {
     if (!rfc_valido($f['rfc'])) {
         $errores['factRfc'] = 'RFC no válido: 12 caracteres (persona moral) o 13 (persona física).';
+    } elseif ($d['fechaNac'] !== '' && !rfc_coincide_fecha($f['rfc'], $d['fechaNac'])) {
+        $errores['factRfc'] = 'La fecha del RFC no coincide con tu fecha de nacimiento.';
     }
     if (mb_strlen($f['razon']) < 3 || mb_strlen($f['razon']) > 120
         || !preg_match('/^[\p{L}\d][\p{L}\d .,&\'-]*$/u', $f['razon'])) {
@@ -303,39 +312,47 @@ if ($qr) {
 }
 
 $hash = password_hash($d['pass'], PASSWORD_DEFAULT);
-$nombreCompleto = mb_substr(trim("{$d['nombre']} {$d['apPaterno']} {$d['apMaterno']}"), 0, 100);
+$nombreCompleto = mb_substr(trim("{$d['nombre']} {$d['apPaterno']} {$d['apMaterno']}"), 0, 150);
+$usuarioCreado = null;
 
 try {
     $pdo->beginTransaction();
 
-    // 1. La cuenta para iniciar sesión (perfil cliente).
-    $pdo->prepare('INSERT INTO usuarios (usuario, nombre, rol, password) VALUES (?, ?, \'cliente\', ?)')
-        ->execute([$d['usuario'], $nombreCompleto, $hash]);
+    // 1. "Crear cuenta" (sin sesión): la cuenta se crea de inmediato con el perfil cliente.
+    if ($esPublico) {
+        $pdo->prepare("INSERT INTO usuarios (usuario, nombre, email, rol, password) VALUES (?, ?, ?, 'cliente', ?)")
+            ->execute([$d['usuario'], $nombreCompleto, $d['email'], $hash]);
+        $usuarioCreado = (int) $pdo->lastInsertId();
+    }
 
-    // 2. Los datos completos del registro.
-    $insertar = $pdo->prepare(
+    // 2. Los datos completos del registro (pendiente si lo capturó el administrador).
+    $pdo->prepare(
         'INSERT INTO solicitudes_registro
             (titulo, nombre, apellido_paterno, apellido_materno, genero, fecha_nacimiento, edad, email,
              telefono, horario_inicio, horario_fin, facebook, linkedin, whatsapp_qr, usuario, password,
-             direccion, pais, estado, ciudad, codigo_postal, estatus, registrado_por, ip)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'aprobada\', ?, ?)'
-    );
-    $insertar->execute([
+             direccion, pais, estado, ciudad, codigo_postal, estatus, registrado_por_id,
+             revisado_en, usuario_creado_id, ip)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([
         $d['titulo'], $d['nombre'], $d['apPaterno'], $d['apMaterno'] !== '' ? $d['apMaterno'] : null,
         $d['genero'], $d['fechaNac'], $edad, $d['email'], $d['telefono'], $d['horaIni'], $d['horaFin'],
         $d['facebook'] !== '' ? $d['facebook'] : null, $d['linkedin'] !== '' ? $d['linkedin'] : null,
         $archivoQr, $d['usuario'], $hash,
         $d['direccion'], $d['pais'], $d['estado'], $d['ciudad'], $d['cp'],
-        $sesion['usuario'] ?? $d['usuario'], // sin sesión: la persona se registró a sí misma
+        $esPublico ? 'aprobada' : 'pendiente',
+        $sesion['id'],                               // null = la persona se registró a sí misma
+        $esPublico ? date('Y-m-d H:i:s') : null,
+        $usuarioCreado,
         ip_cliente(),
     ]);
+    $idSolicitud = (int) $pdo->lastInsertId();
 
     // 3. Datos de facturación (si los capturó).
     if ($conFactura) {
         $pdo->prepare(
-            'INSERT INTO facturacion (usuario, rfc, razon_social, regimen_fiscal, uso_cfdi, codigo_postal, correo)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
-        )->execute([$d['usuario'], $f['rfc'], $f['razon'], $f['regimen'], $f['uso'], $f['cp'], $f['correo']]);
+            'INSERT INTO facturacion (solicitud_id, usuario_id, rfc, razon_social, regimen_fiscal, uso_cfdi, codigo_postal, correo)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$idSolicitud, $usuarioCreado, $f['rfc'], $f['razon'], $f['regimen'], $f['uso'], $f['cp'], $f['correo']]);
     }
 
     $pdo->commit();
@@ -355,6 +372,9 @@ try {
 
 if ($esPublico) {
     limite_sumar($pdo, $claveRegistro, REGISTROS_POR_HORA, 3600, 3600);
+    registrar_bitacora('cuenta_creada', "La persona creó su cuenta (cliente): {$d['usuario']}", $usuarioCreado);
+} else {
+    registrar_bitacora('solicitud_capturada', "Solicitud #$idSolicitud para el usuario {$d['usuario']}");
 }
 
-responder(201, ['ok' => true, 'usuario' => $d['usuario']]);
+responder(201, ['ok' => true, 'id' => $idSolicitud, 'usuario' => $d['usuario'], 'cuentaCreada' => $esPublico]);

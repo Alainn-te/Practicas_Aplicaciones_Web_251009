@@ -14,6 +14,9 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !verificar_csrf($_POST['csrf_token'
     exit;
 }
 
+if (!empty($_SESSION['usuario_id'])) {
+    registrar_bitacora('cierre_sesion');
+}
 cerrar_sesion();
 header('Location: login.html?motivo=salida', true, 303);
 exit;

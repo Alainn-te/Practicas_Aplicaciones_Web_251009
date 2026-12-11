@@ -19,6 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
     requerida: 'Inicia sesión para acceder al sistema.',
     inactividad: 'Tu sesión se cerró por inactividad. Vuelve a iniciar sesión.',
     salida: 'Cerraste sesión correctamente.',
+    desactivada: 'Tu cuenta fue desactivada. Comunícate con el administrador del taller.',
     registrado: 'Tu cuenta se creó correctamente. Ya puedes iniciar sesión.',
     recuperada: 'Tu contraseña se cambió correctamente. Ya puedes iniciar sesión con la nueva.',
   };

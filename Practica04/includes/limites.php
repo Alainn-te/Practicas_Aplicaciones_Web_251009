@@ -2,16 +2,12 @@
 /**
  * MecaGest - Límites de intentos guardados en la base de datos (tabla intentos_acceso).
  *
- * Antes los intentos fallidos se contaban en la sesión del navegador: bastaba con borrar
- * las cookies para volver a empezar. Ahora se guardan en el servidor por una "clave":
- *   login:u:<usuario>   login:ip:<ip>   registro:ip:<ip>   recuperar:u:<usuario>
+ * Se guardan en el servidor (no en el navegador) por una "clave":
+ *   registro:ip:<ip>   recuperar:u:<usuario>   recuperar:ip:<ip>
+ * (Los intentos del login usan su propia tabla, intentos_login: ver login.php.)
+ * ip_cliente() está en includes/seguridad.php.
  */
-
-/** IP de quien hace la petición. */
-function ip_cliente(): string
-{
-    return substr((string) ($_SERVER['REMOTE_ADDR'] ?? 'desconocida'), 0, 45);
-}
+require_once __DIR__ . '/seguridad.php';
 
 /** Segundos que faltan para que la clave se desbloquee (0 = no está bloqueada). */
 function limite_restante(PDO $pdo, string $clave): int

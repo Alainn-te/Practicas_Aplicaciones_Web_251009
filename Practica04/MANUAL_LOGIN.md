@@ -4,19 +4,18 @@
 **Tecnología:** PHP + base de datos MySQL/MariaDB (XAMPP)
 
 Este manual explica cómo funciona el inicio de sesión que protege la página principal
-`registrohorarios.html`.
+`registrohorarios.html` y qué puede ver y hacer cada perfil.
 
 ---
 
 ## 1. ¿Qué se hizo?
 
-- **Todas las páginas siguen en HTML** (`login.html`, `registrohorarios.html`, `index.html`).
-- **PHP solo se usa para la funcionalidad del login**: revisar usuario/contraseña, crear y
-  cerrar la sesión. Los archivos PHP no tienen diseño (no imprimen HTML).
-- Se agregó un botón **Cerrar sesión** en `registrohorarios.html`.
-- Los usuarios, las solicitudes de registro, las herramientas pedidas y los datos de
-  "Mi Cuenta" se guardan en la **base de datos `mecagest`** (MySQL de XAMPP).
-- Hay **3 perfiles**: administrador, gerente y cliente. Cada uno ve **solo sus apartados**.
+- **Todas las páginas siguen en HTML** (`login.html`, `registrohorarios.html`, `index.html`)
+  con su diseño original. PHP solo hace la lógica y responde en JSON (no imprime HTML).
+- Todo se guarda en la **base de datos `mecagest`**: usuarios, perfiles y permisos, citas,
+  vehículos, solicitudes de cuenta, herramientas, inventario, "Mi Cuenta", ajustes y bitácora.
+- Hay **3 perfiles**: administrador, gerente y cliente. Cada uno ve **solo sus apartados**
+  y **solo puede hacer sus acciones** (el PHP lo revisa siempre, no solo la página).
 
 **Usuarios de prueba**
 
@@ -26,44 +25,45 @@ Este manual explica cómo funciona el inicio de sesión que protege la página p
 | `cliente` | `alain_5007` | Cliente |
 | `gerente` | `alain_3007` | Gerente |
 
-**Apartados por perfil** (se definen en `includes/permisos.php`)
+**Qué puede hacer cada perfil** (tablas `roles`, `permisos` y `rol_permisos`)
 
-| Apartado | Administrador | Gerente | Cliente |
-|----------|:---:|:---:|:---:|
-| 📝 Registro de nuevos usuarios | ✅ | ❌ | ❌ |
-| 📅 Mis Citas / 🕒 Agendar Cita | ✅ | ✅ | ✅ |
-| 🔧 Herramientas (pedir herramienta) | ✅ | ✅ | ❌ |
-| 👤 Mi Cuenta / ⚙️ Ajustes | ✅ | ✅ | ✅ |
+| Apartado / acción | Administrador | Gerente | Cliente |
+|-------------------|:---:|:---:|:---:|
+| 📝 Registro: capturar solicitudes de cuenta | ✅ | ❌ | ❌ |
+| 👥 Usuarios: aprobar/rechazar solicitudes, cambiar perfil, activar/desactivar, restablecer contraseña, bitácora | ✅ | ❌ | ❌ |
+| 📅 Mis Citas: ver **todas** las citas | ✅ | ✅ | ❌ (solo **las suyas**) |
+| Confirmar, reprogramar, marcar atendida o cancelar cualquier cita | ✅ | ✅ | ❌ |
+| Cancelar sus propias citas (con 2 h de anticipación) | — | — | ✅ |
+| 🕒 Agendar cita a nombre de un cliente | ✅ | ✅ | ❌ |
+| 🕒 Agendar cita para sus vehículos | — | — | ✅ |
+| Ver (solo lectura) los datos fiscales de un cliente | ✅ | ✅ | ❌ |
+| 🔧 Herramientas: solicitar | ✅ | ✅ | ❌ |
+| Aprobar / rechazar solicitudes de herramientas | ✅ | ❌ | ❌ |
+| Marcar herramientas como entregadas | ✅ | ✅ | ❌ |
+| Agregar existencias al inventario | ✅ | ❌ | ❌ |
+| 👤 Mi Cuenta: foto, RFC, constancia y cambiar contraseña | ✅ | ✅ | ✅ |
+| 👤 Mis vehículos | — | — | ✅ |
+| ⚙️ Ajustes (se guardan por usuario en la base de datos) | ✅ | ✅ | ✅ |
 
-**Crear cuenta desde el login:** el enlace *"¿No tienes cuenta? Crear cuenta / Registrar nuevo
-usuario"* abre `registrohorarios.html?modo=registro`, que muestra **solo** el formulario de Registro
-sin iniciar sesión. Al terminar se crea la cuenta con el perfil **cliente** y se regresa al login
-con el usuario ya escrito. El administrador también puede registrar usuarios desde su apartado
-Registro (se crean igual, como clientes).
+> Para cambiar lo que puede hacer un perfil basta con agregar o quitar filas en
+> `rol_permisos`: el PHP y la página leen los permisos de ahí (es la única fuente).
 
-**Reglas del registro** (se revisan en la página y otra vez en `registro.php`):
-- Número telefónico: **exactamente 10 dígitos**, solo números.
-- Edad: **18 años o más**. Si es menor de edad no deja pasar del primer paso y el servidor
-  también rechaza el registro.
-
-> El cliente **no puede pedir herramientas**: no ve el apartado y, aunque intentara
-> mandar la petición desde la consola del navegador, `herramientas.php` la rechaza (403).
-
-**Flujo**
+**Flujos principales**
 
 ```
-index.html ──► login.html ──(formulario POST)──► login.php
-                   ▲                                 │
-                   │  ?error=...  (datos incorrectos)│
-                   ├─────────────────────────────────┤
-                   │                                 ▼ (datos correctos)
-                   │                       registrohorarios.html
-                   │                          │  sesion.js pregunta a sesion.php
-                   │  ?motivo=requerida       │  "¿hay sesión?"; si no, regresa al login
-                   └──────────────────────────┤
-                   ▲                          │
-                   └─ logout.php ◄── botón "Cerrar sesión"
+Cuentas:     Admin captura en "Registro" ──► solicitud pendiente ──► Admin aprueba en "Usuarios"
+             (eligiendo el perfil) ──► se crea el usuario y ya puede iniciar sesión
+
+Citas:       Cliente (o gerente/admin a su nombre) agenda ──► programada
+             ──► confirmada / reprogramada ──► atendida       (o cancelada antes)
+
+Herramientas: Gerente/admin solicita ──► solicitada ──► Admin aprueba (se descuenta del
+             inventario) ──► aprobada ──► Gerente/admin entrega ──► entregada   (o rechazada)
 ```
+
+**Reglas del taller para las citas:** lunes a sábado de 08:00 a 18:00; las citas duran 1 hora
+e inician en punto o a la media hora (la última a las 17:00); no se pueden empalmar dos citas
+en la misma sucursal; máximo 3 citas pendientes por cliente; hasta 6 meses de anticipación.
 
 ---
 
@@ -74,30 +74,35 @@ index.html ──► login.html ──(formulario POST)──► login.php
 | `index.html` | Diseño | Redirige al login cuando se abre la carpeta. |
 | `login.html` | Diseño | Pantalla de inicio de sesión (formulario). |
 | `registrohorarios.html` | Diseño | Página principal; solo se muestra con sesión iniciada. |
-| `login.php` | Lógica | Recibe el formulario y revisa el usuario y la contraseña en la base de datos. |
-| `sesion.php` | Lógica | Responde en JSON si hay sesión, el nombre, el perfil, sus apartados y el token CSRF. |
+| `login.php` | Lógica | Revisa usuario y contraseña, el bloqueo por intentos y crea la sesión con los permisos. |
+| `sesion.php` | Lógica | Responde si hay sesión, el usuario, su perfil, apartados, permisos y el token CSRF. |
 | `logout.php` | Lógica | Cierra la sesión. |
-| `registro.php` | Lógica | Guarda las solicitudes del formulario "Registro" (solo administrador). |
-| `herramientas.php` | Lógica | Guarda y lista las herramientas pedidas (solo administrador y gerente). |
-| `cuenta.php` | Lógica | Guarda la foto, el RFC y la constancia fiscal de cada usuario. |
-| `usuarios.php` | Lógica | Panel del administrador: lista de usuarios y activar / desactivar cuentas. |
-| `recuperar.php` | Lógica | Cambia la contraseña si usuario, correo y fecha de nacimiento coinciden. |
-| `recuperar.html` / `recuperar.js` | Diseño / Script | Pantalla "Olvidé mi contraseña". |
-| `includes/validaciones.php` | Lógica | Reglas compartidas: contraseña segura, correo, CP por estado, RFC, horario. |
-| `includes/limites.php` | Lógica | Intentos y bloqueos guardados en la base de datos (login, registro, recuperar). |
-| `styless/alertas.css` | Estilo | Alertas dentro de la página y errores debajo de cada campo. |
-| `styless/mejoras.css` | Estilo | Medidor de contraseña, facturación, inventario, panel de usuarios y aviso de sesión. |
-| `includes/conexion.php` | Lógica | Datos de conexión a MySQL (servidor, usuario `root`, base `mecagest`). |
-| `includes/permisos.php` | Lógica | Perfiles y los apartados que puede usar cada uno. |
-| `includes/api.php` | Lógica | Funciones comunes: revisar sesión, permiso y token CSRF; guardar archivos. |
-| `includes/seguridad.php` | Lógica | Funciones de seguridad que usan los archivos PHP. |
-| `database/mecagest.sql` | Base de datos | Crea la base `mecagest`, sus tablas y los 3 usuarios de prueba. |
-| `uploads/` | Archivos | Fotos, códigos QR y constancias subidas (protegida con `.htaccess`). |
-| `login.js` | Script | Muestra los mensajes, pide el token CSRF, "Mostrar contraseña" y Bloq Mayús. |
-| `sesion.js` | Script | Protege `registrohorarios.html` y deja solo los apartados del perfil. |
-| `registroscript.js` | Script | Funcionalidad de los apartados; guarda los datos llamando a los archivos PHP. |
-| `styless/login.css` | Estilo | Diseño de la pantalla de login. |
-| `styless/sesion.css` | Estilo | Barra superior con el usuario y "Cerrar sesión". |
+| `registro.php` | Lógica | Formulario "Registro": el admin captura solicitudes; "Crear cuenta" (sin sesión) crea la cuenta de cliente al momento. |
+| `recuperar.html`, `recuperar.js`, `recuperar.php` | Diseño / Script / Lógica | "¿Olvidaste tu contraseña?": usuario + correo + fecha de nacimiento → contraseña nueva. |
+| `solicitudes.php` | Lógica | Lista, aprueba (crea el usuario) o rechaza solicitudes de cuenta. |
+| `usuarios.php` | Lógica | Lista usuarios; cambia perfil, activa/desactiva y restablece contraseñas. |
+| `bitacora.php` | Lógica | Últimos 100 movimientos de la bitácora. |
+| `citas.php` | Lógica | Lista citas según el perfil, agenda y cambia su estatus. |
+| `vehiculos.php` | Lógica | Vehículos del cliente (agregar / eliminar). |
+| `herramientas.php` | Lógica | Solicitudes de herramientas, aprobación, entrega e inventario. |
+| `cuenta.php` | Lógica | Foto, RFC, constancia y cambio de contraseña; datos fiscales de clientes (solo lectura). |
+| `ajustes.php` | Lógica | Guarda los colores y el volumen de cada usuario. |
+| `includes/conexion.php` | Lógica | Datos de conexión a MySQL (la contraseña la lee de `conexion.local.php`). |
+| `includes/conexion.local.php` | Lógica | **Solo en tu computadora** (no se sube): la contraseña de tu MySQL. |
+| `includes/conexion.local.ejemplo.php` | Lógica | Ejemplo para crear `conexion.local.php`. |
+| `includes/validaciones.php` | Lógica | Reglas compartidas: edad, teléfono de 10 dígitos, correo, contraseña segura, horario, RFC, CP por estado. |
+| `includes/limites.php` | Lógica | Límites de "Crear cuenta" y "Recuperar contraseña" guardados en la base (`intentos_acceso`). |
+| `includes/seguridad.php` | Lógica | Sesión, CSRF, permisos desde la base, cierre por inactividad o desactivación, bitácora. |
+| `includes/permisos.php` | Lógica | `puede('permiso')` y las pestañas permitidas. |
+| `includes/api.php` | Lógica | Funciones comunes: revisar sesión, permiso y CSRF; validar contraseñas; guardar archivos. |
+| `database/mecagest.sql` | Base de datos | Crea la base `mecagest` desde cero con sus tablas y datos de prueba. |
+| `database/actualizar_mecagest.sql` | Base de datos | Agrega lo nuevo a una base que ya existe **sin borrar datos** (correrlo una vez). |
+| `styless/alertas.css`, `styless/mejoras.css` | Estilo | Alertas dentro de la página, medidor de contraseña, facturación y aviso de sesión. |
+| `uploads/` | Archivos | Fotos, códigos QR y constancias (protegida con `.htaccess`). |
+| `login.js` | Script | Mensajes del login, token CSRF, "Mostrar contraseña" y Bloq Mayús. |
+| `sesion.js` | Script | Protege la página y deja solo los apartados del perfil. |
+| `registroscript.js` | Script | Funcionalidad de los apartados; muestra solo lo que el perfil puede hacer. |
+| `styless/*.css` | Estilo | Diseño (las tablas y botones nuevos usan los mismos colores y formas). |
 
 ---
 
@@ -105,197 +110,141 @@ index.html ──► login.html ──(formulario POST)──► login.php
 
 **Con XAMPP:**
 
-1. Copia la carpeta `Practica04` en `C:\xampp\htdocs\`.
-2. En el panel de XAMPP inicia **Apache** y **MySQL**.
-3. Abre `http://localhost/phpmyadmin`, pestaña **Importar**, elige `database/mecagest.sql`
-   y pulsa **Importar** (crea la base `mecagest` con sus tablas y usuarios).
-4. Abre `http://localhost/Practica04/` (Apache usa el puerto 80, por eso no lleva `:8000`).
+1. Copia la carpeta `Practica04` en `C:\xampp\htdocs\` (o crea un enlace, ver abajo).
+2. En el panel de XAMPP inicia **Apache** y **MySQL** (si ya tienes MySQL 8 instalado como
+   servicio de Windows en el puerto 3306, usa ese y no inicies el de XAMPP).
+3. Base de datos:
+   - **Instalación nueva:** importa `database/mecagest.sql` (borra y vuelve a crear las tablas).
+   - **Ya tenías la base con datos:** importa `database/actualizar_mecagest.sql` una sola vez;
+     agrega las tablas y columnas nuevas sin borrar nada.
+   - phpMyAdmin (`http://localhost/phpmyadmin`): pestaña **Importar** → el archivo → **Importar**.
+   - MySQL Workbench: *File > Open SQL Script* → el archivo → botón del rayo.
+4. **Contraseña de MySQL:** copia `includes/conexion.local.ejemplo.php` como
+   `includes/conexion.local.php` y escribe ahí la contraseña de `root` de tu MySQL (vacía en XAMPP
+   recién instalado). Ese archivo está en `.gitignore`: **tu contraseña nunca se sube a GitHub**.
+5. Abre `http://localhost/Practica04/`.
 
-> Si le pusiste contraseña al usuario `root` de MySQL, escríbela en `includes/conexion.php`
-> (`DB_CONTRASENA`). Si MySQL está apagado, el login muestra
-> "No se pudo conectar con la base de datos".
-
-En lugar de copiarla, se puede crear un **enlace** para que Apache use la carpeta del
-repositorio y los cambios se vean al instante:
+Enlace en lugar de copia (los cambios se ven al instante):
 
 ```powershell
 New-Item -ItemType Junction -Path C:\xampp\htdocs\Practica04 -Target "<ruta del repositorio>\Practica04"
 ```
 
-**Con PHP instalado** (MySQL debe estar iniciado y la base importada): desde la carpeta `Practica04`:
-
-```powershell
-php -S localhost:8000
-```
-
-y abre `http://localhost:8000/`.
-
-> Importante: aunque las páginas son `.html`, hay que abrirlas **desde el servidor**
-> (`http://localhost/...`), no con doble clic. Si se abren como archivo, el navegador no
-> puede hablar con los archivos PHP y el login muestra "No se pudo conectar con el servidor".
+> Importante: hay que abrir las páginas **desde el servidor** (`http://localhost/...`), no con
+> doble clic ni con Live Server de VS Code, porque esos no ejecutan PHP.
 
 ---
 
-## 3.1 Mejoras de validación y seguridad
+## 4. Usuarios y perfiles
 
-> **Importante:** estas mejoras agregaron tablas y columnas. Si ya tenías la base importada,
-> **vuelve a importar `database/mecagest.sql`** en phpMyAdmin (se borran los datos de prueba
-> y se vuelven a crear los 3 usuarios).
-
-| # | Mejora | Cómo funciona |
-|---|--------|---------------|
-| 1 | Correo único | No se puede registrar un correo que ya existe (se revisa al escribirlo y en el servidor). |
-| 2 | Bloqueo del login en el servidor | Los intentos fallidos se guardan en la tabla `intentos_acceso`: 5 por usuario y 20 por computadora en 15 min. Borrar las cookies ya no lo quita. |
-| 3 | Límite para crear cuentas | Máximo 5 cuentas por hora desde la misma computadora (el administrador no tiene límite). |
-| 4 | Contraseña segura | Mínimo 8 caracteres con mayúscula, minúscula y número; no puede contener el usuario. Medidor de seguridad debajo del campo. |
-| 5 | Nombre y apellidos | De 2 a 40 letras. |
-| 6 | Dirección | Mínimo 10 caracteres y debe llevar número. |
-| 7 | Correo | Debe tener dominio completo (`ana@gmail.com`) y no deja escribir espacios. |
-| 8 | Horario de contacto | Entre 08:00 y 20:00 y con al menos 1 hora de rango. |
-| 9 | Título y género | "Sr." solo con Masculino; "Sra." y "Stra." solo con Femenino ("Prefiero no decirlo" acepta cualquiera). |
-| 10 | Código postal | En México debe corresponder al estado (por los 2 primeros dígitos, según SEPOMEX). |
-| 11 | RFC en Mi Cuenta | No se puede repetir entre usuarios y, si es de persona física, su fecha debe ser la de nacimiento. |
-| 12 | Herramientas | Botón **Eliminar** en cada fila y tope por inventario ("Disponibles en inventario: N"). |
-| 13 | Mensajes | Todos los avisos salen dentro de la página y los errores debajo de cada campo. |
-| 14 | Aviso de sesión | Un minuto antes de cerrarse por inactividad aparece "¿Sigues ahí?" con cuenta regresiva y el botón **Seguir conectado**. |
-| 15 | Panel de usuarios | Apartado **👥 Usuarios** (solo administrador): buscar, filtrar por perfil y activar o desactivar cuentas. |
-| 16 | Recuperar contraseña | Enlace **¿Olvidaste tu contraseña?** en el login. Se confirma usuario + correo + fecha de nacimiento. Solo funciona con cuentas creadas con el formulario de registro. |
-| + | Facturación (opcional) | Al final del registro, la casilla **"Deseo agregar mis datos de facturación"** pide RFC, razón social, régimen fiscal, uso del CFDI, código postal y correo. Si no se marca, no se piden. |
-
----
-
-## 4. Cómo agregar o cambiar un usuario
-
-Los usuarios están en la tabla **`usuarios`** de la base `mecagest`. Las contraseñas no se
-guardan tal cual; se guarda su **hash** (un cifrado que no se puede revertir).
-
-1. Genera el hash de la contraseña en la terminal (en XAMPP: `C:\xampp\php\php.exe`):
-
-   ```powershell
-   php -r "echo password_hash('MiContraseña123', PASSWORD_DEFAULT);"
-   ```
-
-2. En phpMyAdmin, pestaña **SQL** de la base `mecagest`, ejecuta (el rol puede ser
-   `admin`, `gerente` o `cliente`):
-
-   ```sql
-   INSERT INTO usuarios (usuario, nombre, rol, password)
-   VALUES ('jperez', 'Juan Pérez', 'cliente', '$2y$10$....');
-   ```
-
-   Para cambiar una contraseña:
-
-   ```sql
-   UPDATE usuarios SET password = '$2y$10$....' WHERE usuario = 'admin';
-   ```
-
-> Para quitarle el acceso a alguien sin borrarlo: `UPDATE usuarios SET activo = 0 WHERE usuario = 'jperez';`
+- **Crear un usuario:** en "Registro" (admin) se captura la solicitud; en **Usuarios** se aprueba
+  eligiendo su perfil. Desde ese momento puede iniciar sesión con la contraseña que se capturó.
+- **Crear cuenta (sin sesión):** el login tiene el enlace "Crear cuenta / Registrar nuevo usuario".
+  Abre solo el formulario de Registro; al terminar la cuenta se crea **al momento con perfil
+  Cliente**, regresa al login con el aviso "Tu cuenta se creó correctamente" y el usuario ya escrito.
+  Máximo 5 cuentas por hora desde una misma computadora.
+- **¿Olvidaste tu contraseña?:** se confirma con usuario + correo + fecha de nacimiento del registro
+  (XAMPP no envía correos). Las cuentas de prueba (admin, gerente, cliente) no tienen esos datos:
+  su contraseña la restablece el administrador en **Usuarios**.
+- **Cambiar perfil, desactivar o restablecer contraseña:** pestaña **Usuarios** (admin). El cambio
+  se aplica **de inmediato**, aunque la persona tenga la sesión abierta: en cada petición
+  `seguridad.php` vuelve a leer al usuario de la base de datos. Si se desactiva, su sesión se
+  cierra y el login le muestra "Tu cuenta fue desactivada".
+- **Restablecer contraseña** genera una temporal que el admin comparte; la persona la cambia en
+  **Mi Cuenta > Cambiar contraseña**.
+- Protecciones: nadie puede cambiar su propio perfil ni desactivarse, y siempre queda al menos
+  un administrador activo.
 
 ### Tablas de la base de datos
 
 | Tabla | Qué guarda |
 |-------|------------|
-| `usuarios` | Usuario, nombre, perfil (`rol`) y hash de la contraseña. |
-| `solicitudes_registro` | Lo capturado en "Registro" (contraseña con hash, estatus `pendiente`). |
-| `herramientas_solicitadas` | Cada herramienta o refacción pedida, la cantidad y quién la pidió. |
-| `cuentas` | RFC (único), foto de perfil y constancia fiscal de cada usuario. |
-| `facturacion` | Datos de facturación opcionales capturados en el registro. |
-| `intentos_acceso` | Intentos y bloqueos del login, del registro y de recuperar contraseña. |
+| `roles`, `permisos`, `rol_permisos` | Los perfiles y lo que puede hacer cada uno. |
+| `usuarios` | Usuario, nombre, correo, perfil, hash de la contraseña y si está activo. |
+| `intentos_login` | Intentos fallidos (para el bloqueo, por IP y por usuario). |
+| `bitacora` | Quién hizo qué, cuándo y desde qué IP. |
+| `solicitudes_registro` | Lo capturado en "Registro", su estatus y quién la revisó (vacío si la persona creó su cuenta). |
+| `facturacion` | Datos de facturación opcionales del registro (RFC, razón social, régimen, uso CFDI). |
+| `intentos_acceso` | Límites de "Crear cuenta" y "Recuperar contraseña". |
+| `cuentas`, `ajustes` | Datos de "Mi Cuenta" y preferencias de cada usuario. |
+| `vehiculos` | Vehículos de cada cliente. |
+| `sucursales`, `citas` | Sucursales y citas (cliente, vehículo, fecha, estatus, quién la atendió). |
+| `inventario`, `herramientas_solicitadas` | Existencias y solicitudes de herramientas con su estatus. |
+
+Todas las relaciones usan el **id** del usuario (llaves foráneas a `usuarios.id`).
 
 ---
 
-## 5. Explicación de cada parte
+## 5. Explicación de las partes de seguridad
 
-### 5.1 `includes/conexion.php` y `includes/permisos.php`
-- `conexion.php` abre la conexión con **PDO** a MySQL (`localhost`, usuario `root`, sin
-  contraseña, base `mecagest`). Todas las consultas son **preparadas** (con `?`), así no
-  hay inyección SQL.
-- `permisos.php` tiene la lista `PERFILES`: para cada rol, su nombre y sus apartados.
-  Es la única lista de permisos: la usan `sesion.php` (para la vista) y los archivos PHP
-  que guardan datos (para impedir lo que el perfil no tiene permitido).
-
-### 5.2 `includes/seguridad.php`
-Aquí están las funciones que se reutilizan en `login.php`, `sesion.php` y `logout.php`.
+### 5.1 `includes/seguridad.php`
 
 | Función / constante | Qué hace |
 |---------------------|----------|
 | `TIEMPO_INACTIVIDAD` | 15 minutos sin actividad y la sesión se cierra sola. |
-| `MAX_INTENTOS` y `TIEMPO_BLOQUEO` | Después de 5 intentos fallidos, el formulario se bloquea 5 minutos. |
-| `iniciar_sesion()` | Inicia la sesión (`session_start()`) con la cookie protegida: **HttpOnly** (JavaScript no la puede leer) y **SameSite=Strict** (otros sitios no la pueden usar). |
-| `token_csrf()` | Crea un código aleatorio secreto y lo guarda en la sesión. |
-| `verificar_csrf()` | Comprueba que el formulario traiga ese mismo código. Así se sabe que el formulario se envió desde nuestra página y no desde otra (**CSRF**). |
-| `estado_sesion()` | Revisa la sesión y devuelve `ok`, `requerida` (nadie inició sesión) o `inactividad` (pasaron 15 min sin actividad; la sesión se cierra). |
-| `cerrar_sesion()` | Borra los datos de la sesión, la cookie y la sesión. |
-| `sin_cache()` | Evita que el navegador guarde las respuestas de PHP en caché. También impide meter la respuesta en un `iframe`. |
+| `MAX_INTENTOS_IP`, `MAX_INTENTOS_USUARIO`, `TIEMPO_BLOQUEO` | 5 fallos desde la misma IP o 10 contra el mismo usuario en 5 minutos bloquean el login. Se guardan en la tabla `intentos_login`, así **borrar la cookie no reinicia el contador**. |
+| `iniciar_sesion()` | Cookie **HttpOnly** y **SameSite=Strict**. |
+| `token_csrf()` / `verificar_csrf()` | Código secreto que prueba que la petición salió de nuestra página (**CSRF**). |
+| `cargar_usuario_en_sesion()` | Guarda en la sesión el id, nombre, perfil y **permisos** (leídos de `rol_permisos`). |
+| `refrescar_usuario()` | En cada petición vuelve a leer al usuario: si lo desactivaron o le cambiaron el perfil, se aplica al momento. |
+| `estado_sesion()` | Devuelve `ok`, `requerida`, `inactividad` o `desactivada`. |
+| `registrar_bitacora()` | Anota la acción en la tabla `bitacora`. |
 
-### 5.3 `login.html` (diseño)
-- Panel izquierdo con el logo y la descripción de MecaGest.
-- Panel derecho con el formulario: usuario, contraseña, botón “Entrar”.
-- El formulario se envía con `method="post" action="login.php"`.
-- Un campo oculto `csrf_token`; `login.js` lo llena con el código que da `sesion.php`.
-- Dos cajas de mensaje ocultas (aviso y error) que `login.js` muestra según la URL.
+### 5.2 `includes/permisos.php` y `includes/api.php`
+- `puede('citas.gestionar')` dice si el usuario de la sesión tiene ese permiso.
+- `iniciar_api('apartado.citas')` exige sesión, el permiso del apartado y el token CSRF en
+  los `POST`; `exigir('herramientas.aprobar')` revisa una acción concreta. Si falta, responde **403**.
 
-### 5.4 `login.php` (lógica, no tiene HTML)
-1. Carga `seguridad.php` e inicia la sesión.
-2. Si el usuario **ya inició sesión**, lo manda directo a `registrohorarios.html`.
-3. Si alguien abre `login.php` directo (sin enviar el formulario), lo manda a `login.html`.
-4. Con el formulario (`POST`) revisa en este orden y, si algo falla, regresa a
-   `login.html?error=<código>`:
-   1. **Token CSRF** correcto → si no, `error=csrf` (“El formulario caducó”).
-   2. **¿Está bloqueado?** → si hubo 5 fallos, `error=bloqueado&min=N`.
-   3. **Campos vacíos** → `error=vacios`.
-   4. **¿El usuario existe (y está activo) y la contraseña coincide?** Se busca en la tabla
-      `usuarios` y se usa `password_verify()`, que compara la contraseña escrita con el hash.
-      Si MySQL no responde, regresa con `error=bd`.
-      - Si es correcto: `session_regenerate_id(true)` cambia el ID de la sesión (evita el robo
-        de sesión), guarda el usuario, su nombre y su **rol** en `$_SESSION` y redirige a
-        `registrohorarios.html`.
-   5. **Si es incorrecto**: suma un intento fallido y regresa con `error=credenciales`
-      (“Usuario o contraseña incorrectos”), siempre el mismo mensaje para no revelar si el usuario existe.
+### 5.3 `login.php`
+1. Token CSRF correcto → si no, `error=csrf`.
+2. Campos vacíos → `error=vacios`.
+3. ¿Bloqueado por intentos fallidos (IP o usuario)? → `error=bloqueado&min=N`.
+4. Busca al usuario **activo** y compara con `password_verify()` (si no existe, compara contra un
+   hash falso para tardar lo mismo). Si MySQL no responde → `error=bd`.
+5. Correcto: borra sus intentos fallidos, `session_regenerate_id(true)`, carga perfil y permisos,
+   anota "inicio de sesión" en la bitácora y entra.
+6. Incorrecto: guarda el intento y siempre el mismo mensaje (`error=credenciales`).
 
-### 5.5 `sesion.php` (lógica, responde JSON)
-Las páginas HTML no pueden leer `$_SESSION`, así que le preguntan a este archivo con `fetch()`.
-Responde, por ejemplo:
+### 5.4 `sesion.php`, `sesion.js` y `registroscript.js`
 
 ```json
-{ "estado": "ok", "usuario": "gerente", "nombre": "Gerente MecaGest", "rol": "gerente",
+{ "estado": "ok", "id": 3, "usuario": "gerente", "nombre": "Gerente MecaGest", "rol": "gerente",
   "perfil": "Gerente", "apartados": ["citas", "agendar", "herramientas", "cuenta", "ajustes"],
-  "csrf": "9f3c..." }
+  "permisos": ["apartado.citas", "citas.gestionar", "..."], "csrf": "9f3c..." }
 ```
 
-Si no hay sesión, `estado` es `requerida` o `inactividad` y no se envía el nombre.
+`sesion.js` quita las pestañas que el perfil no tiene; `registroscript.js` quita los botones y
+tarjetas de acciones que no puede hacer (por ejemplo, el inventario al gerente). Esto es solo
+para la vista: **cada archivo PHP vuelve a revisar el permiso**.
 
-### 5.6 `login.js`
-- Pide a `sesion.php` el **token CSRF** y lo pone en el formulario. Si ya hay sesión, pasa
-  directo a `registrohorarios.html`.
-- Lee `?error=` o `?motivo=` de la URL y muestra el mensaje. Solo acepta códigos conocidos y
-  muestra **textos fijos** (con `textContent`); nunca imprime lo que venga en la URL.
-- Si hubo un error, vuelve a escribir el usuario que se intentó.
-- **Mostrar / Ocultar** la contraseña, aviso de **Bloq Mayús** y evita el doble envío.
+### 5.5 Validaciones del formulario de Registro (en la página y otra vez en PHP)
 
-> Esto solo mejora la experiencia; la seguridad se revisa en PHP.
+| Campo | Regla |
+|-------|-------|
+| Nombre y apellidos | Solo letras, de 2 a 40. |
+| Título y género | Deben concordar (por ejemplo, "Sra." no con género masculino). |
+| Fecha de nacimiento | Mayor de edad (18 años o más): si no, **no deja pasar** al siguiente paso. |
+| Correo | Dominio completo (`ana@gmail.com`), sin espacios y **no repetido**. |
+| Teléfono | Exactamente **10 dígitos**, solo números. |
+| Horario de contacto | Entre 08:00 y 20:00 y con al menos 1 hora de rango. |
+| Contraseña | 8+ caracteres con minúscula, mayúscula y número; no puede contener el usuario; medidor de seguridad. |
+| Dirección | Mínimo 10 caracteres y con número. |
+| Código postal | 5 dígitos y que corresponda al estado (México). |
+| Facturación (opcional) | RFC válido (su fecha debe coincidir con la de nacimiento), razón social, régimen, uso CFDI, CP y correo. |
 
-### 5.7 `registrohorarios.html` y `sesion.js`
-`registrohorarios.html` es la página original en HTML con dos agregados:
-1. Una barra arriba con el nombre del usuario y el botón **Cerrar sesión** (formulario a `logout.php`).
-2. El script `sesion.js`, que al cargar pregunta a `sesion.php` si hay sesión:
-   - **No hay sesión** o expiró → regresa a `login.html?motivo=requerida` (o `inactividad`).
-   - **Sí hay sesión** → **quita de la página los apartados que su perfil no tiene**
-     (botón del menú y sección), escribe el nombre y el perfil del usuario, pone el token
-     CSRF en el botón “Cerrar sesión” y muestra la página.
-3. `registroscript.js` espera a `sesion.js` y solo inicia los apartados que quedaron.
-   Registro, Herramientas y Mi Cuenta guardan en la base de datos con `fetch()` a
-   `registro.php`, `herramientas.php` y `cuenta.php` (con el token CSRF en el encabezado
-   `X-CSRF-Token`). Cada uno de esos archivos revisa de nuevo la sesión y el perfil.
+En **Mi Cuenta**, el RFC tampoco puede repetirse con otro usuario y su fecha debe coincidir con la de nacimiento.
 
-Mientras se revisa, la página está oculta (clase `verificando-sesion` en `<html>`, definida en
-`sesion.css`), así no se alcanza a ver antes de redirigir. Si se regresa con el botón “atrás”
-después de cerrar sesión, `sesion.js` vuelve a revisar y manda al login.
+### 5.6 Alertas y aviso de sesión
+- **Ninguna** alerta usa las ventanas del navegador (`alert`, `confirm`, `prompt`): todas salen
+  **dentro de la página** con el diseño de MecaGest (ícono y color según el tipo: éxito, error,
+  confirmación, o con un campo para escribir, como reprogramar una cita o el motivo de un rechazo).
+- Los errores de los campos se muestran en rojo debajo de cada campo.
+- Un minuto antes de que la sesión se cierre por inactividad aparece "¿Sigues ahí?" con cuenta
+  regresiva y los botones **Seguir conectado** / **Cerrar sesión**.
 
-### 5.8 `logout.php` (lógica, no tiene HTML)
-1. Solo acepta el formulario del botón “Cerrar sesión” con su token CSRF.
-2. Llama a `cerrar_sesion()`.
-3. Regresa a `login.html?motivo=salida` (“Cerraste sesión correctamente”).
+### 5.7 Herramientas
+- No se puede pedir más de lo que hay en el inventario (se revisa en la página y en PHP).
+- Un pedido equivocado se puede **cancelar** mientras siga "Solicitada" (quien lo pidió o el admin).
 
 ---
 
@@ -305,48 +254,50 @@ después de cerrar sesión, `sesion.js` vuelve a revisar y manda al login.
 |--------|----------------|
 | Contraseñas con hash (`password_hash` / `password_verify`) | Que se lean las contraseñas si alguien ve la base de datos. |
 | Consultas preparadas (PDO) | Inyección SQL. |
-| Permisos por perfil revisados en PHP | Que un cliente pida herramientas o registre usuarios desde la consola. |
-| Archivos subidos con nombre aleatorio, revisados y fuera del acceso directo | Subir archivos peligrosos o ver archivos de otros usuarios. |
-| Token CSRF en login y logout | Formularios enviados desde otras páginas. |
-| Mensajes fijos y `textContent` al mostrar datos en el HTML | Inyección de código (XSS). |
-| `session_regenerate_id()` al entrar | Robo / fijación de sesión. |
+| Permisos por acción revisados en PHP (desde `rol_permisos`) | Que un perfil haga algo que no le toca desde la consola del navegador. |
+| El cliente solo recibe SUS citas y vehículos | Ver datos de otros clientes. |
+| Perfil y estado releídos en cada petición | Que alguien desactivado o degradado siga usando su sesión. |
+| Bloqueo por intentos guardado en la base de datos | Adivinar contraseñas borrando la cookie. |
+| Bitácora de acciones | Saber quién hizo qué (auditoría). |
+| Transacciones con `FOR UPDATE` | Dos personas aprobando lo mismo o ganando el mismo horario a la vez. |
+| Archivos subidos con nombre aleatorio y fuera del acceso directo | Archivos peligrosos o ver archivos de otros. |
+| Token CSRF en todos los `POST` | Formularios enviados desde otras páginas. |
+| `textContent` al mostrar datos | Inyección de código (XSS). |
+| `session_regenerate_id()` al entrar y al cambiar contraseña | Robo / fijación de sesión. |
 | Cookie HttpOnly y SameSite=Strict | Robo de la cookie con JavaScript y uso desde otros sitios. |
-| Bloqueo tras 5 intentos fallidos | Adivinar contraseñas probando muchas veces. |
-| Mensaje de error genérico | Averiguar qué usuarios existen. |
 | Cierre por inactividad (15 min) | Sesiones olvidadas abiertas. |
-| Revisión de sesión al volver con “atrás” | Ver la página después de cerrar sesión. |
+| Límite de cuentas por hora y de intentos de recuperación (en la base) | Que un programa cree cientos de cuentas o adivine datos. |
+| Contraseña de MySQL en `conexion.local.php` (no se sube) | Que la contraseña quede pública en GitHub. |
 
-> Nota: como `registrohorarios.html` es un archivo HTML, quien la protege es `sesion.js`
-> preguntando a `sesion.php`. Los datos sensibles (usuarios, contraseñas, sesión) siempre
-> se quedan en el servidor, en PHP.
+> Nota: como `registrohorarios.html` es un archivo HTML, quien oculta la página sin sesión es
+> `sesion.js`. Los **datos** nunca se envían sin sesión y permiso: siempre pasan por PHP.
 
 ---
 
-## 7. Pruebas a realizar
+## 7. Pruebas realizadas
 
 | Prueba | Resultado esperado |
 |--------|-----------|
 | Abrir `registrohorarios.html` sin iniciar sesión | Redirige al login ✅ |
-| Contraseña incorrecta | “Usuario o contraseña incorrectos” ✅ |
-| Entrar como `admin` / `alain_2007` | Ve los 6 apartados ✅ |
-| Entrar como `gerente` / `alain_3007` | Ve todo menos Registro; puede pedir herramientas ✅ |
-| Entrar como `cliente` / `alain_5007` | No ve Registro ni Herramientas ✅ |
-| Cliente manda la petición a `herramientas.php` desde la consola | 403 “Tu perfil no tiene permiso” ✅ |
-| Registrar un usuario que ya existe | “Ese nombre de usuario ya está en uso” ✅ |
-| Crear cuenta desde el login y luego entrar con ella | Entra como Cliente ✅ |
-| Teléfono con menos o más de 10 dígitos | “Debe tener exactamente 10 dígitos” ✅ |
-| Fecha de nacimiento de un menor de edad | No deja avanzar del primer paso ✅ |
-| MySQL apagado | “No se pudo conectar con la base de datos” ✅ |
-| Registrar un correo que ya existe | “Ese correo ya está registrado” ✅ |
-| 5 contraseñas incorrectas y luego borrar cookies | Sigue bloqueado 5 minutos ✅ |
-| Contraseña `abcd1234` | Pide mayúscula, minúscula y número ✅ |
-| CP `01000` con estado Puebla | “No corresponde al estado de Puebla” ✅ |
-| Marcar facturación y enviar sin RFC | Marca los campos en rojo ✅ |
-| Recuperar contraseña con datos correctos | Cambia la contraseña y regresa al login ✅ |
-| Desactivar una cuenta desde Usuarios | Esa cuenta ya no puede entrar ✅ |
-| Pedir más piezas de las que hay en inventario | “Solo quedan N en el inventario” ✅ |
-| 5 intentos fallidos | Bloqueo de 5 minutos ✅ |
-| Usuario y contraseña correctos | Entra a la página principal ✅ |
-| Enviar el formulario sin token CSRF | “El formulario caducó” ✅ |
+| Entrar como `admin` | Ve las 7 pestañas, incluida **Usuarios** ✅ |
+| Entrar como `gerente` | Ve Citas, Agendar, Herramientas, Mi Cuenta y Ajustes; sin inventario ni botón "Aprobar" ✅ |
+| Entrar como `cliente` | Solo ve sus citas; no ve Registro, Usuarios ni Herramientas ✅ |
+| Cliente pide `herramientas.php` o `usuarios.php` desde la consola | 403 ✅ |
+| Cliente intenta confirmar una cita | "Esa acción no está disponible" ✅ |
+| Agendar en domingo, a las 10:15 o en un horario ocupado | Mensaje del horario / "Ese horario ya está ocupado" ✅ |
+| Cliente con 3 citas pendientes agenda otra | "Ya tiene 3 citas pendientes" ✅ |
+| Aprobar herramienta sin existencias | "No hay suficientes existencias" ✅ |
+| Aprobar una solicitud de cuenta | Se crea el usuario y puede iniciar sesión ✅ |
+| Desactivar a un usuario con sesión abierta | En su siguiente acción vuelve al login: "Tu cuenta fue desactivada" ✅ |
+| Cambiar el perfil de un usuario con sesión abierta | Sus pestañas cambian sin volver a entrar ✅ |
+| 5 intentos fallidos, borrando la cookie cada vez | El 6.º queda bloqueado 5 minutos ✅ |
 | Poner `<script>` en la URL | No se ejecuta ✅ |
+| "Crear cuenta" desde el login | Solo aparece Registro; crea la cuenta de cliente y regresa al login ✅ |
+| Fecha de nacimiento de menor de edad | Mensaje rojo en el campo y alerta; no deja pasar ✅ |
+| Teléfono "77-61a2345678999" | Queda "7761234567" ✅ |
+| Enviar datos inválidos directo a `registro.php` | 422 con el error de cada campo ✅ |
+| Correo repetido | "Ese correo ya está registrado" ✅ |
+| Recuperar contraseña con usuario + correo + fecha | Cambia la contraseña y entra con la nueva ✅ |
+| RFC cuya fecha no coincide con la de nacimiento | "La fecha del RFC no coincide…" ✅ |
+| Pedir más herramientas de las que hay / cancelar un pedido | "Solo hay N…" / "Se canceló el pedido" ✅ |
 | Cerrar sesión | Regresa al login ✅ |

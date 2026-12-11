@@ -1,44 +1,27 @@
 <?php
 /**
- * MecaGest - Perfiles (roles) y los apartados que cada uno puede usar.
+ * MecaGest - Permisos del usuario que inició sesión.
  *
- * Los apartados son las secciones del menú de registrohorarios.html:
- *   registro, citas, agendar, herramientas, cuenta, ajustes, usuarios (panel del administrador)
+ * Los perfiles y sus permisos viven SOLO en la base de datos (tablas roles,
+ * permisos y rol_permisos). Al iniciar sesión, y en cada petición, se copian
+ * a $_SESSION['permisos'] (ver includes/seguridad.php).
  *
- * Esta lista es la única fuente de permisos: sesion.php se la manda a la página
- * (para mostrar solo los apartados permitidos) y los archivos PHP la revisan
- * antes de guardar algo (así nadie puede saltársela desde el navegador).
+ * Hay dos tipos de permiso:
+ *   - "apartado.<nombre>": las pestañas del menú de registrohorarios.html
+ *   - "<tema>.<acción>":   lo que se puede hacer dentro (citas.gestionar, ...)
  */
-const PERFILES = [
-    'admin' => [
-        'nombre'    => 'Administrador',
-        'apartados' => ['registro', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes', 'usuarios'],
-    ],
-    'gerente' => [
-        'nombre'    => 'Gerente',
-        'apartados' => ['citas', 'agendar', 'herramientas', 'cuenta', 'ajustes'],
-    ],
-    'cliente' => [
-        'nombre'    => 'Cliente',
-        // El cliente NO puede pedir herramientas ni registrar usuarios.
-        'apartados' => ['citas', 'agendar', 'cuenta', 'ajustes'],
-    ],
-];
 
-/** Apartados permitidos para un rol (vacío si el rol no existe). */
-function apartados_de(string $rol): array
+// Orden de las pestañas en el menú.
+const APARTADOS = ['registro', 'usuarios', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes'];
+
+/** ¿El usuario de la sesión tiene ese permiso? */
+function puede(string $permiso): bool
 {
-    return PERFILES[$rol]['apartados'] ?? [];
+    return in_array($permiso, $_SESSION['permisos'] ?? [], true);
 }
 
-/** Nombre del perfil para mostrar ("Administrador", "Gerente", "Cliente"). */
-function nombre_perfil(string $rol): string
+/** Pestañas que el usuario de la sesión puede ver, en el orden del menú. */
+function apartados_permitidos(): array
 {
-    return PERFILES[$rol]['nombre'] ?? $rol;
-}
-
-/** ¿El rol puede usar ese apartado? */
-function puede(string $rol, string $apartado): bool
-{
-    return in_array($apartado, apartados_de($rol), true);
+    return array_values(array_filter(APARTADOS, fn(string $a): bool => puede('apartado.' . $a)));
 }

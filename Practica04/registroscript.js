@@ -1,20 +1,24 @@
 /* =====================================================================
    MecaGest – registroscript.js
    Toda la lógica de la página vive aquí (sin JS en línea en el HTML).
-   Los datos se guardan en la base de datos (MySQL de XAMPP) a través de
-   los archivos PHP: registro.php, herramientas.php y cuenta.php.
+   Los datos se guardan en la base de datos (MySQL) a través de los
+   archivos PHP: registro, solicitudes, usuarios, bitacora, citas,
+   vehiculos, herramientas, cuenta y ajustes.
    Antes de arrancar espera a sesion.js, que deja en la página solo los
-   apartados del perfil que inició sesión (admin, gerente o cliente).
+   apartados del perfil que inició sesión (admin, gerente o cliente) y
+   entrega sus permisos: cada módulo muestra solo lo que el perfil puede
+   hacer (y el PHP lo vuelve a revisar).
 
    Índice
      0. Configuración, utilidades, sonido y comunicación con PHP
      1. Menú de navegación (pestañas)
      2. Registro de nuevos usuarios (por pasos, con QR de WhatsApp)
-     3. Mis Citas (filtro por mes / semana)
-     4. Agendar Cita
-     5. Herramientas (solicitud y tabla de la orden de servicio)
+     3. Mis Citas (por perfil, con acciones y filtro por mes / semana)
+     4. Agendar Cita (cliente y vehículo, horario del taller)
+     5. Herramientas (solicitud, aprobación, entrega e inventario)
      6. Mi Cuenta (foto de perfil y datos fiscales)
-     7. Ajustes (colores y volumen)
+        6b. Mis vehículos   6c. Cambiar contraseña   6d. Usuarios (admin)
+     7. Ajustes (colores y volumen, guardados por usuario)
      8. Formulario contenedor (evita recargas accidentales)
      9. Arranque
    ===================================================================== */
@@ -47,11 +51,11 @@
     redesMinimas: 0         // redes sociales que se deben elegir (0 = opcionales)
   };
 
-  // Claves usadas en localStorage (solo preferencias del navegador y citas).
+  // Claves usadas en localStorage: solo una copia rápida de los Ajustes
+  // (la versión buena está en la base de datos, ajustes.php).
   // A "ajustes" se le agrega el usuario al arrancar, para que cada perfil tenga los suyos.
   const CLAVES = {
-    ajustes: 'mecagest_ajustes',
-    citasAgendadas: 'mecagest_citas_agendadas'
+    ajustes: 'mecagest_ajustes'
   };
 
   // Atajos para seleccionar elementos.
@@ -193,7 +197,7 @@
     cola: Promise.resolve(), // si llegan varias, se muestran una después de otra
     contador: 0,
 
-    abrir({ tipo = 'click', titulo, mensaje = '', aceptar = 'Aceptar', cancelar = null }) {
+    abrir({ tipo = 'click', titulo, mensaje = '', aceptar = 'Aceptar', cancelar = null, campo = null }) {
       const turno = this.cola.then(() => new Promise((resolver) => {
         const info = TIPOS_ALERTA[tipo] || TIPOS_ALERTA.click;
         const id = ++this.contador;
@@ -207,6 +211,7 @@
             <div class="alerta__icono" aria-hidden="true"></div>
             <h3 class="alerta__titulo" id="alertaTitulo${id}"></h3>
             <p class="alerta__mensaje" id="alertaMensaje${id}"></p>
+            <div class="alerta__campo" hidden><input type="text" autocomplete="off"></div>
             <div class="alerta__botones"></div>
           </div>`;
         // textContent: los mensajes se muestran como texto, nunca como HTML.
@@ -225,6 +230,20 @@
         };
         const botonCancelar = cancelar ? crearBoton(cancelar, 'alerta__cancelar') : null;
         const botonAceptar = crearBoton(aceptar, 'alerta__aceptar');
+
+        // Campo de texto opcional: la promesa devuelve lo escrito (o null si se cancela).
+        const entrada = campo ? $('.alerta__campo input', fondo) : null;
+        if (entrada) {
+          $('.alerta__campo', fondo).hidden = false;
+          entrada.value = campo.valor || '';
+          entrada.placeholder = campo.placeholder || '';
+          entrada.maxLength = campo.max || 255;
+          entrada.setAttribute('aria-label', titulo || info.titulo);
+          entrada.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); botonAceptar.click(); }
+          });
+        }
+        const valorDe = (aceptado) => (entrada ? (aceptado ? entrada.value : null) : aceptado);
 
         let focoPrevio = null;
         const cerrar = (valor) => {
@@ -245,18 +264,18 @@
         function teclas(e) {
           if (e.key === 'Escape') {
             e.preventDefault();
-            cerrar(!cancelar);
+            cerrar(valorDe(!cancelar));
           } else if (e.key === 'Tab') {
-            const lista = botonCancelar ? [botonCancelar, botonAceptar] : [botonAceptar];
+            const lista = [entrada, botonCancelar, botonAceptar].filter(Boolean);
             const i = lista.indexOf(document.activeElement);
             e.preventDefault();
             lista[(i + (e.shiftKey ? lista.length - 1 : 1)) % lista.length].focus();
           }
         }
 
-        botonAceptar.addEventListener('click', () => cerrar(true));
-        if (botonCancelar) botonCancelar.addEventListener('click', () => cerrar(false));
-        fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(!cancelar); });
+        botonAceptar.addEventListener('click', () => cerrar(valorDe(true)));
+        if (botonCancelar) botonCancelar.addEventListener('click', () => cerrar(valorDe(false)));
+        fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(valorDe(!cancelar)); });
         document.addEventListener('keydown', teclas, true);
 
         document.body.appendChild(fondo);
@@ -264,7 +283,8 @@
         // Se guarda dónde estaba el foco para regresarlo al cerrar.
         setTimeout(() => {
           focoPrevio = document.activeElement;
-          botonAceptar.focus({ preventScroll: true });
+          (entrada || botonAceptar).focus({ preventScroll: true });
+          if (entrada) entrada.select();
         }, 0);
       }));
       this.cola = turno.catch(() => {});
@@ -276,6 +296,16 @@
   function avisar(mensaje, tipo, titulo) {
     Sonido.tocar(tipo || 'click');
     return Alerta.abrir({ tipo: tipo || 'click', titulo, mensaje });
+  }
+
+  // Pide un texto dentro de la página. Devuelve una promesa con lo escrito o null si se cancela.
+  function preguntar(mensaje, opciones = {}) {
+    Sonido.tocar('click');
+    return Alerta.abrir({
+      tipo: 'confirmar', titulo: opciones.titulo || 'Escribe el dato', mensaje,
+      aceptar: opciones.aceptar || 'Aceptar', cancelar: 'Cancelar',
+      campo: { valor: opciones.valor, placeholder: opciones.placeholder, max: opciones.max }
+    });
   }
 
   // Pregunta Sí / No dentro de la página. Devuelve una promesa con true o false.
@@ -396,7 +426,8 @@
       try { datos = await respuesta.json(); } catch (e) { /* respuesta sin JSON */ }
 
       if (respuesta.status === 401) {
-        window.location.replace('login.html?motivo=' + (datos.estado === 'inactividad' ? 'inactividad' : 'requerida'));
+        const motivo = ['inactividad', 'desactivada'].includes(datos.estado) ? datos.estado : 'requerida';
+        window.location.replace('login.html?motivo=' + motivo);
         throw new ErrorApi(datos.mensaje || 'Tu sesión terminó.', 401, datos);
       }
       if (!respuesta.ok || datos.ok === false) {
@@ -431,6 +462,100 @@
     if (avisoDeCargaMostrado || (error && error.estado === 401)) return;
     avisoDeCargaMostrado = true;
     avisarError(error);
+  }
+
+  /* ---------- Sesión y permisos (los entrega sesion.php) ----------
+     Solo sirven para mostrar u ocultar cosas: el PHP revisa todo otra vez. */
+  const Sesion = {
+    datos: {},
+    puede(permiso) {
+      return Array.isArray(this.datos.permisos) && this.datos.permisos.includes(permiso);
+    }
+  };
+
+  // Quita del documento lo que el perfil no puede usar. Devuelve true si sí puede.
+  function quitarSiNoPuede(permiso, ...elementos) {
+    if (Sesion.puede(permiso)) return true;
+    elementos.forEach((el) => { if (el) el.remove(); });
+    return false;
+  }
+
+  // Avisos entre apartados (p. ej. se agendó una cita -> se recarga "Mis Citas").
+  const Eventos = {
+    emitir(nombre, detalle) {
+      document.dispatchEvent(new CustomEvent('mecagest:' + nombre, { detail: detalle }));
+    },
+    escuchar(nombre, funcion) {
+      document.addEventListener('mecagest:' + nombre, (e) => funcion(e.detail));
+    }
+  };
+
+  /* ---------- Ayudas para dibujar tablas ----------
+     Todo el texto se pone con textContent: nunca se interpreta como HTML (evita XSS). */
+  function crear(etiqueta, texto, clase) {
+    const el = document.createElement(etiqueta);
+    if (texto !== undefined && texto !== null) el.textContent = String(texto);
+    if (clase) el.className = clase;
+    return el;
+  }
+
+  // Botón pequeño para las acciones de una fila.
+  function botonMini(texto, alPulsar, clase) {
+    const boton = crear('button', texto, 'btn-mini' + (clase ? ' ' + clase : ''));
+    boton.type = 'button';
+    boton.addEventListener('click', (e) => {
+      e.preventDefault();
+      alPulsar(boton);
+    });
+    return boton;
+  }
+
+  const NOMBRES_ESTATUS = {
+    programada: 'Programada', confirmada: 'Confirmada', reprogramada: 'Reprogramada',
+    atendida: 'Atendida', cancelada: 'Cancelada', solicitada: 'Solicitada', aprobada: 'Aprobada',
+    entregada: 'Entregada', rechazada: 'Rechazada', pendiente: 'Pendiente', activo: 'Activo', inactivo: 'Inactivo'
+  };
+  const etiquetaEstatus = (estatus) => crear('span', NOMBRES_ESTATUS[estatus] || estatus, 'estatus estatus-' + estatus);
+
+  // Agrega celdas a una fila: cada valor es texto, un elemento o una lista de elementos.
+  function celdas(fila, valores) {
+    valores.forEach((valor) => {
+      const td = fila.insertCell();
+      if (valor instanceof Node) td.append(valor);
+      else if (Array.isArray(valor)) td.append(...valor.filter(Boolean));
+      else td.textContent = valor === null || valor === undefined ? '' : String(valor);
+    });
+  }
+
+  // Vuelve a llenar un <tbody>; si no hay elementos muestra una fila con el aviso.
+  function llenarTabla(tbody, elementos, columnas, textoVacio, pintarFila) {
+    tbody.replaceChildren();
+    if (!elementos.length) {
+      const fila = tbody.insertRow();
+      fila.className = 'fila-vacia';
+      const td = fila.insertCell();
+      td.colSpan = columnas;
+      td.textContent = textoVacio;
+      return;
+    }
+    elementos.forEach((item, i) => pintarFila(tbody.insertRow(), item, i));
+  }
+
+  // Llena un <select> con [{valor, texto}] conservando lo elegido si sigue existiendo.
+  function llenarSelect(select, opciones, textoVacio) {
+    const anterior = select.value;
+    select.replaceChildren();
+    if (textoVacio !== undefined) select.append(new Option(textoVacio, ''));
+    opciones.forEach((o) => select.append(new Option(o.texto, o.valor)));
+    if (Array.from(select.options).some((o) => o.value === anterior)) select.value = anterior;
+  }
+
+  // "2026-10-10 10:00:00" -> "10 de octubre de 2026, 10:00"
+  function textoFechaHora(texto) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(texto || '');
+    if (!m) return texto || '';
+    const fecha = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+    return fecha.toLocaleString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
   /* ===================================================================
@@ -1493,7 +1618,8 @@
           return;
         }
 
-        avisar(`${nombre.value.trim()} ya puede iniciar sesión con el usuario «${nuevoUsuario}».`, 'ok', '¡Usuario registrado!');
+        avisar(`¡Solicitud capturada para ${nombre.value.trim()}! Apruébala en la pestaña "Usuarios" (eligiendo su perfil) para crear la cuenta.`, 'ok', 'Solicitud capturada');
+        Eventos.emitir('solicitudes');
         reinicioInterno = true;
         form.reset();
         reinicioInterno = false;
@@ -1547,29 +1673,34 @@
 
   /* ===================================================================
      3. MIS CITAS  (#citas)
-     Filtra las filas de la tabla por el mes o la semana elegidos.
+     La tabla se llena con citas.php:
+       - Cliente: solo SUS citas; puede cancelarlas (2 h de anticipación).
+       - Gerente y admin: todas las citas, con botones para confirmar,
+         reprogramar, marcar como atendida o cancelar, y para consultar
+         (solo lectura) los datos fiscales del cliente.
+     "Ver Citas" filtra por mes o semana en el servidor; "Ver todas" quita el filtro.
      =================================================================== */
   function iniciarCitas() {
     const mes = $('#mesCitas');
     const semana = $('#semanaCitas');
     const boton = $('#verCitas');
-    const tabla = $('#citas table');
-    if (!mes || !semana || !boton || !tabla) return;
+    const botonTodas = $('#verTodasCitas');
+    const tabla = $('#tablaCitas');
+    const titulo = $('#tituloCitas');
+    if (!mes || !semana || !boton || !tabla || !tabla.tBodies[0]) return;
 
-    const MESES = {
-      enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5,
-      julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11
-    };
+    const tbody = tabla.tBodies[0];
+    const verTodas = Sesion.puede('citas.ver_todas');
+    const fiscales = Sesion.puede('clientes.ver_fiscales');
     const DIA_MS = 86400000;
+    const TEXTOS_ACCION = { confirmar: 'Confirmar', reprogramar: 'Reprogramar', atender: 'Atendida', cancelar: 'Cancelar' };
+    const CLASE_ACCION = { confirmar: '', reprogramar: 'btn-secundario', atender: 'btn-secundario', cancelar: 'peligro' };
 
-    const filasDeDatos = () => $$('tr', tabla).filter((tr) => tr.querySelector('td'));
+    // La columna "Nombre" dice qué contiene según el perfil.
+    const thNombre = tabla.tHead && tabla.tHead.rows[0] ? tabla.tHead.rows[0].cells[1] : null;
+    if (thNombre) thNombre.textContent = verTodas ? 'Cliente / Unidad' : 'Unidad / Sucursal';
 
-    // "10 de Octubre de 2026" -> milisegundos UTC de esa fecha.
-    function leerFecha(texto) {
-      const m = /(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})/.exec(normalizar(texto));
-      if (!m || MESES[m[2]] === undefined) return null;
-      return Date.UTC(Number(m[3]), MESES[m[2]], Number(m[1]));
-    }
+    let filtro = { desde: '', hasta: '', descripcion: '' };
 
     // "2026-W43" -> lunes y domingo de esa semana ISO.
     function rangoSemana(valor) {
@@ -1581,46 +1712,103 @@
       const lunes = Date.UTC(anio, 0, 4 - diaDelCuatro + (sem - 1) * 7);
       return { inicio: lunes, fin: lunes + 6 * DIA_MS };
     }
+    const isoUTC = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-    function mostrarTodas() {
-      filasDeDatos().forEach((tr) => { tr.style.display = ''; });
+    function pintar(citas) {
+      if (titulo) {
+        titulo.textContent = filtro.descripcion
+          ? `Las citas programadas para ${filtro.descripcion} son:`
+          : (verTodas ? 'Todas las citas del taller:' : 'Tus citas:');
+      }
+      const vacio = filtro.descripcion ? `No hay citas para ${filtro.descripcion}.` : 'No hay citas registradas.';
+      llenarTabla(tbody, citas, 6, vacio, (fila, c, i) => {
+        const nombre = [crear('strong', verTodas ? c.cliente : (c.vehiculo || 'Sin vehículo'))];
+        if (verTodas) nombre.push(crear('small', c.vehiculo || 'Sin vehículo'));
+        nombre.push(crear('small', 'Sucursal: ' + c.sucursal));
+
+        const acciones = c.acciones.map((a) => botonMini(TEXTOS_ACCION[a], () => ejecutar(a, c), CLASE_ACCION[a]));
+        if (fiscales) acciones.push(botonMini('Datos fiscales', () => verFiscales(c), 'btn-secundario'));
+
+        celdas(fila, [`${i + 1}.`, nombre, c.descripcion, textoFechaHora(c.fechaHora), etiquetaEstatus(c.estatus), acciones.length ? acciones : '—']);
+      });
+    }
+
+    async function cargar() {
+      const consulta = filtro.desde ? `?desde=${filtro.desde}&hasta=${filtro.hasta}` : '';
+      try {
+        const r = await Api.obtener('citas.php' + consulta);
+        pintar(r.citas);
+        return r.citas;
+      } catch (error) {
+        avisarErrorDeCarga(error);
+        return null;
+      }
+    }
+
+    async function ejecutar(accion, c) {
+      const cuerpo = { accion, id: c.id };
+      if (accion === 'reprogramar') {
+        const nueva = await preguntar(
+          'Escribe la nueva fecha y hora (AAAA-MM-DD HH:MM).\nLunes a sábado de 08:00 a 17:00, en punto o a la media hora.',
+          { titulo: 'Reprogramar cita', aceptar: 'Reprogramar', valor: c.fechaHora.slice(0, 16), max: 16 }
+        );
+        if (nueva === null) return;
+        cuerpo.fecha_hora = nueva.trim();
+      } else if (accion === 'cancelar' && !(await confirmar(`Se cancelará la cita del ${textoFechaHora(c.fechaHora)}.`,
+        { titulo: '¿Cancelar la cita?', aceptar: 'Sí, cancelar' }))) {
+        return;
+      } else if (accion === 'atender' && !(await confirmar('La cita se marcará como atendida.',
+        { titulo: '¿Cita atendida?', aceptar: 'Sí, atendida' }))) {
+        return;
+      }
+      try {
+        const r = await Api.enviarJSON('citas.php', cuerpo);
+        avisar(r.mensaje, 'ok');
+      } catch (error) {
+        avisarError(error);
+      }
+      Eventos.emitir('citas-cambiaron');
+    }
+
+    // Datos fiscales del cliente (solo lectura).
+    async function verFiscales(c) {
+      try {
+        const r = await Api.obtener('cuenta.php?cliente=' + c.clienteId);
+        const texto = `Datos fiscales de ${r.nombre}\n\n`
+          + `RFC: ${r.rfc || 'No registrado'}\n`
+          + `Constancia: ${r.constancia ? `${r.constancia.nombre} (${r.constancia.kb} KB)` : 'No registrada'}`;
+        if (r.constancia) {
+          if (await confirmar(texto + '\n\n¿Abrir la constancia en otra pestaña?',
+            { titulo: 'Datos fiscales del cliente', aceptar: 'Abrir constancia', cancelar: 'Cerrar' })) {
+            window.open(r.constancia.url, '_blank', 'noopener');
+          }
+        } else {
+          avisar(texto, 'click');
+        }
+      } catch (error) {
+        avisarError(error);
+      }
     }
 
     function filtrarCitas() {
-      let inicio;
-      let fin;
-      let descripcion;
-
       if (mes.value) {
         const [a, m] = mes.value.split('-').map(Number);
-        inicio = Date.UTC(a, m - 1, 1);
-        fin = Date.UTC(a, m, 0); // último día del mes
-        descripcion = new Date(a, m - 1, 1).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+        filtro = {
+          desde: `${a}-${pad2(m)}-01`,
+          hasta: `${a}-${pad2(m)}-${pad2(new Date(a, m, 0).getDate())}`,
+          descripcion: new Date(a, m - 1, 1).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })
+        };
       } else if (semana.value) {
         const rango = rangoSemana(semana.value);
         if (!rango) return avisar('La semana elegida no es válida.', 'error');
-        inicio = rango.inicio;
-        fin = rango.fin;
         const f = (ms) => new Date(ms).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-        descripcion = `la semana del ${f(inicio)} al ${f(fin)}`;
+        filtro = { desde: isoUTC(rango.inicio), hasta: isoUTC(rango.fin), descripcion: `la semana del ${f(rango.inicio)} al ${f(rango.fin)}` };
       } else {
-        mostrarTodas();
-        return avisar('Por favor elige un mes o una semana para ver las citas.', 'error');
+        return avisar('Por favor elige un mes o una semana para filtrar (o pulsa "Ver todas").', 'error');
       }
-
-      let visibles = 0;
-      filasDeDatos().forEach((tr) => {
-        const fecha = leerFecha(tr.cells[3] ? tr.cells[3].textContent : '');
-        const coincide = fecha !== null && fecha >= inicio && fecha <= fin;
-        tr.style.display = coincide ? '' : 'none';
-        if (coincide) visibles++;
+      cargar().then((citas) => {
+        if (citas) Sonido.tocar(citas.length ? 'click' : 'error');
       });
-
-      if (visibles === 0) {
-        avisar(`No hay citas programadas para ${descripcion}.`, 'error');
-      } else {
-        Sonido.tocar('click');
-      }
     }
 
     // Mes y semana son excluyentes ("O por favor elige una semana").
@@ -1631,6 +1819,15 @@
       e.preventDefault(); // el botón está dentro de un <form>: evita recargar
       filtrarCitas();
     });
+    if (botonTodas) {
+      botonTodas.addEventListener('click', (e) => {
+        e.preventDefault();
+        mes.value = '';
+        semana.value = '';
+        filtro = { desde: '', hasta: '', descripcion: '' };
+        cargar().then(() => Sonido.tocar('click'));
+      });
+    }
 
     // Enter en los selectores de mes/semana equivale a pulsar "Ver Citas".
     [mes, semana].forEach((el) => {
@@ -1641,32 +1838,76 @@
         }
       });
     });
+
+    // Cuando se agenda o cambia una cita (en cualquier apartado) se recarga la tabla.
+    Eventos.escuchar('citas-cambiaron', cargar);
+    cargar();
   }
 
   /* ===================================================================
      4. AGENDAR CITA  (#agendar)
-     El botón con id="btnAgendarCita" valida los datos y guarda la
-     solicitud de cita.
+     - Cliente: agenda para uno de SUS vehículos (los registra en Mi Cuenta).
+     - Gerente y admin: eligen primero el cliente y luego su vehículo.
+     citas.php revisa el horario del taller, que no se empalme con otra
+     cita de la misma sucursal y el máximo de citas pendientes.
      =================================================================== */
   function iniciarAgendar() {
     const fecha = $('#dateAppoiment');
-    const sucursal = $('input[list="locationsList"]');
+    const sucursal = $('#locations');
     const lista = $('#locationsList');
     const descripcion = $('#descriptionText');
-    if (!fecha || !sucursal || !lista || !descripcion) return;
+    const grupoCliente = $('#grupoClienteCita');
+    const cliente = $('#clienteCita');
+    const vehiculo = $('#vehiculoCita');
+    const ayuda = $('#ayudaHorario');
+    const botonAgendar = $('#btnAgendarCita');
+    if (!fecha || !sucursal || !lista || !descripcion || !vehiculo || !botonAgendar) return;
 
-    // El <label for="locations"> no tenía un campo con ese id: se lo asignamos.
-    sucursal.id = 'locations';
+    const paraCliente = quitarSiNoPuede('citas.agendar_para_cliente', grupoCliente) && !!cliente;
+    let opciones = { clientes: [], vehiculos: [] };
 
     // No se pueden elegir fechas pasadas.
     const actualizarMinimo = () => { fecha.min = aFechaHoraISO(new Date()); };
     actualizarMinimo();
     fecha.addEventListener('focus', actualizarMinimo);
 
-    function agendarCita() {
+    function llenarVehiculos() {
+      const elegido = paraCliente ? opciones.clientes.find((c) => String(c.id) === cliente.value) : null;
+      const vehiculos = paraCliente ? (elegido ? elegido.vehiculos : []) : (opciones.vehiculos || []);
+      let vacio;
+      if (!vehiculos.length) {
+        if (paraCliente) vacio = elegido ? 'El cliente no tiene vehículos registrados' : 'Primero elige un cliente';
+        else vacio = 'Registra un vehículo en Mi Cuenta';
+      }
+      llenarSelect(vehiculo, vehiculos.map((v) => ({ valor: v.id, texto: v.texto })), vacio);
+    }
+
+    async function cargarOpciones() {
+      try {
+        const r = await Api.obtener('citas.php?opciones=1');
+        opciones = { clientes: r.clientes || [], vehiculos: r.vehiculos || [] };
+        if (ayuda && r.horario) ayuda.textContent = r.horario;
+        lista.replaceChildren(...r.sucursales.map((s) => new Option(s.nombre)));
+        if (paraCliente) {
+          llenarSelect(cliente, opciones.clientes.map((c) => ({ valor: c.id, texto: c.texto })), 'Elige un cliente…');
+        }
+        llenarVehiculos();
+      } catch (error) {
+        avisarErrorDeCarga(error);
+      }
+    }
+    if (paraCliente) cliente.addEventListener('change', llenarVehiculos);
+
+    let enviando = false;
+    async function agendarCita() {
+      if (enviando) return;
       const errores = [];
       const sucursales = $$('option', lista).map((o) => normalizar(o.value));
 
+      if (paraCliente && !cliente.value) errores.push('Elige el cliente de la cita.');
+      if (!vehiculo.value) {
+        errores.push(paraCliente ? 'Elige un vehículo del cliente.' : 'Elige uno de tus vehículos (regístralo en Mi Cuenta > Mis vehículos).');
+      }
       if (!fecha.value) {
         errores.push('Elige la fecha y la hora de la cita.');
       } else if (new Date(fecha.value) < new Date()) {
@@ -1680,44 +1921,58 @@
       if (descripcion.value.trim().length < 10) {
         errores.push('Describe el motivo de la cita (mínimo 10 caracteres).');
       }
-
       if (errores.length) {
         avisar('Revisa los datos de la cita:\n\n• ' + errores.join('\n• '), 'error');
         return;
       }
 
-      const citas = Almacen.leer(CLAVES.citasAgendadas, []);
-      citas.push({
-        fecha: fecha.value,
-        sucursal: sucursal.value.trim(),
-        descripcion: descripcion.value.trim(),
-        estatus: 'Programada',
-        creada: new Date().toISOString()
-      });
-      Almacen.guardar(CLAVES.citasAgendadas, citas);
+      // Se manda el nombre exacto de la sucursal (aunque se haya escrito sin acentos).
+      const nombreSucursal = $$('option', lista).map((o) => o.value)
+        .find((v) => normalizar(v) === normalizar(sucursal.value)) || sucursal.value.trim();
 
-      avisar('¡Cita solicitada correctamente!', 'ok');
-      fecha.value = '';
-      sucursal.value = '';
-      descripcion.value = '';
+      enviando = true;
+      botonAgendar.disabled = true;
+      try {
+        const r = await Api.enviarJSON('citas.php', {
+          accion: 'crear',
+          fecha_hora: fecha.value,
+          sucursal: nombreSucursal,
+          descripcion: descripcion.value.trim(),
+          vehiculo_id: Number(vehiculo.value),
+          cliente_id: paraCliente ? Number(cliente.value) : undefined
+        });
+        avisar(r.mensaje, 'ok');
+        fecha.value = '';
+        sucursal.value = '';
+        descripcion.value = '';
+        Eventos.emitir('citas-cambiaron');
+      } catch (error) {
+        avisarError(error);
+      } finally {
+        enviando = false;
+        botonAgendar.disabled = false;
+      }
     }
 
-    const botonAgendar = $('#btnAgendarCita');
-    if (botonAgendar) {
-      botonAgendar.addEventListener('click', (e) => {
-        e.preventDefault();
-        agendarCita();
-      });
-    }
+    botonAgendar.addEventListener('click', (e) => {
+      e.preventDefault();
+      agendarCita();
+    });
+
+    // Si el cliente agrega o quita un vehículo en Mi Cuenta, se actualiza la lista.
+    Eventos.escuchar('vehiculos-cambiaron', cargarOpciones);
+    cargarOpciones();
   }
 
   /* ===================================================================
      5. HERRAMIENTAS  (#herramientas)
-     Solo existe para los perfiles admin y gerente (sesion.js quita este
-     apartado al cliente y herramientas.php también se lo niega).
-     - Las casillas "Herramienta" / "Refacción" filtran la lista de piezas.
-     - "Solicitar Herramienta" guarda la pieza en la base de datos y la tabla
-       de la orden de servicio se vuelve a dibujar con lo guardado.
+     Solo existe para admin y gerente (sesion.js quita este apartado al
+     cliente y herramientas.php también se lo niega).
+     - Las casillas "Herramienta" / "Refacción" filtran la lista de piezas;
+       cada pieza muestra sus existencias.
+     - Una solicitud queda "Solicitada" hasta que el admin la aprueba (se
+       descuenta del inventario) o la rechaza; después se marca "Entregada".
+     - El admin puede agregar existencias en la tarjeta "Inventario".
      =================================================================== */
   function iniciarHerramientas() {
     const panel = $('#herramientas');
@@ -1725,18 +1980,26 @@
 
     const chkHerramienta = $('#chkHerramienta');
     const chkRefaccion = $('#chkRefaccion');
-    const select = $('select', panel);
+    const select = $('#toolName');
     const cantidad = $('#toolQuantity');
     const boton = $('#requestTool');
-    const tbody = $('table tbody', panel);
-    const celdaTotal = $('table tfoot td:nth-child(2)', panel);
-    if (!chkHerramienta || !chkRefaccion || !select || !cantidad || !boton || !tbody || !celdaTotal) return;
+    const citaSelect = $('#citaHerramienta');
+    const tabla = $('#tablaHerramientas');
+    const tablaInventario = $('#tablaInventario');
+    if (!chkHerramienta || !chkRefaccion || !select || !cantidad || !boton || !tabla || !tabla.tBodies[0]) return;
 
-    // El <label for="toolName"> no tenía un campo con ese id: se lo asignamos.
-    select.id = 'toolName';
+    const tbody = tabla.tBodies[0];
+    const celdaTotal = $('tfoot td:nth-child(2)', tabla);
+    quitarSiNoPuede('herramientas.solicitar', $('fieldset', panel));
+    const ajustaInventario = quitarSiNoPuede('inventario.ajustar', $('#inventarioPanel')) && !!tablaInventario;
+
+    const TEXTOS = { aprobar: 'Aprobar', rechazar: 'Rechazar', entregar: 'Entregada', cancelar: 'Cancelar pedido' };
+    const CLASES = { aprobar: '', rechazar: 'peligro', entregar: 'btn-secundario', cancelar: 'peligro' };
+    const plural = (n, unidad) => (n === 1 ? unidad : unidad + 's');
 
     const grupos = $$('optgroup', select);
     const esGrupoHerramienta = (grupo) => /herramienta/i.test(grupo.label);
+    const textoOriginal = new Map($$('option', select).map((o) => [o.value, o.textContent]));
 
     // Muestra solo los grupos que corresponden a las casillas marcadas.
     // Sin casillas marcadas (o con ambas) se muestran todas las piezas.
@@ -1758,85 +2021,86 @@
     chkHerramienta.addEventListener('change', () => { filtrarPiezas(); Sonido.tocar('click'); });
     chkRefaccion.addEventListener('change', () => { filtrarPiezas(); Sonido.tocar('click'); });
 
-    function renumerarYTotalizar() {
+    // Existencias de cada pieza (para no pedir más de lo que hay).
+    let inventarioActual = new Map();
+
+    // Dibuja lo que devuelve herramientas.php (orden, existencias y citas pendientes).
+    function pintar(r) {
+      const porClave = new Map(r.inventario.map((i) => [i.clave, i]));
+      inventarioActual = porClave;
+      $$('option', select).forEach((o) => {
+        const pieza = porClave.get(o.value);
+        if (pieza) o.textContent = `${textoOriginal.get(o.value)} (${pieza.existencias} disp.)`;
+      });
+
+      if (citaSelect) llenarSelect(citaSelect, r.citas.map((c) => ({ valor: c.id, texto: c.texto })), 'Sin cita');
+
       let total = 0;
-      $$('tr', tbody).forEach((fila, i) => {
-        fila.cells[0].textContent = i + 1;
-        total += parseInt(fila.cells[3].textContent, 10) || 0;
+      llenarTabla(tbody, r.orden, 8, 'No hay herramientas solicitadas.', (fila, h, i) => {
+        if (h.estatus !== 'rechazada') total += h.cantidad;
+        const pieza = [crear('span', h.pieza)];
+        if (h.citaId) pieza.push(crear('small', 'Cita #' + h.citaId));
+        const acciones = h.acciones.map((a) => botonMini(TEXTOS[a], () => cambiarEstatus(a, h), CLASES[a]));
+        celdas(fila, [i + 1, pieza, h.categoria, h.cantidad, plural(h.cantidad, h.unidad), etiquetaEstatus(h.estatus), h.solicito, acciones.length ? acciones : '—']);
       });
-      celdaTotal.textContent = total;
-    }
+      if (celdaTotal) celdaTotal.textContent = total;
 
-    // Columna "Acción" en la tabla (para eliminar un pedido equivocado).
-    const tabla = $('table', panel);
-    const filaTitulo = $('thead tr:first-child th[colspan]', tabla);
-    if (filaTitulo) filaTitulo.colSpan = 6;
-    const filaEncabezados = $('thead tr:last-child', tabla);
-    if (filaEncabezados && filaEncabezados.cells.length === 5) {
-      const th = document.createElement('th');
-      th.textContent = 'Acción';
-      filaEncabezados.appendChild(th);
-    }
-    const filaTotal = $('tfoot tr', tabla);
-    if (filaTotal && filaTotal.cells.length === 3) filaTotal.insertCell().textContent = '-';
-
-    // Existencias disponibles de la pieza elegida.
-    cantidad.max = 10;
-    const disponibleTexto = document.createElement('small');
-    disponibleTexto.className = 'disponible-inventario';
-    disponibleTexto.setAttribute('aria-live', 'polite');
-    boton.insertAdjacentElement('afterend', disponibleTexto);
-    let inventario = {};
-
-    function mostrarDisponible() {
-      const opcion = select.selectedOptions[0];
-      const info = opcion ? inventario[opcion.value] : null;
-      disponibleTexto.textContent = '';
-      disponibleTexto.classList.remove('agotado');
-      if (!info) return;
-      const numero = document.createElement('strong');
-      numero.textContent = info.disponible;
-      disponibleTexto.append('Disponibles en inventario: ', numero, ` de ${info.existencia}`);
-      disponibleTexto.classList.toggle('agotado', info.disponible === 0);
-      cantidad.max = Math.max(1, Math.min(10, info.disponible));
-    }
-    select.addEventListener('change', mostrarDisponible);
-    [chkHerramienta, chkRefaccion].forEach((c) => c.addEventListener('change', mostrarDisponible));
-
-    // Dibuja la orden de servicio que devuelve herramientas.php
-    // (mismo formato de la tabla: Pieza/Piezas, Juego/Juegos).
-    function pintarOrden(r) {
-      tbody.replaceChildren();
-      r.orden.forEach((item) => {
-        const fila = tbody.insertRow();
-        const unidad = item.cantidad === 1 ? item.unidad : item.unidad + 's';
-        ['', item.pieza, item.categoria, item.cantidad, unidad].forEach((texto) => {
-          fila.insertCell().textContent = texto; // textContent: nunca se interpreta como HTML
+      if (ajustaInventario) {
+        llenarTabla(tablaInventario.tBodies[0], r.inventario, 5, 'No hay piezas en el catálogo.', (fila, p, i) => {
+          const entrada = document.createElement('input');
+          entrada.type = 'number';
+          entrada.min = '1';
+          entrada.max = '100';
+          entrada.placeholder = '0';
+          entrada.setAttribute('aria-label', 'Cantidad a agregar de ' + p.pieza);
+          const agregar = botonMini('Agregar', (b) => agregarInventario(p, entrada, b));
+          entrada.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              agregar.click();
+            }
+          });
+          celdas(fila, [i + 1, p.pieza, p.categoria, `${p.existencias} ${plural(p.existencias, p.unidad)}`, [entrada, agregar]]);
         });
-        const eliminar = document.createElement('button');
-        eliminar.type = 'button';
-        eliminar.className = 'btn-tabla peligro';
-        eliminar.textContent = 'Eliminar';
-        eliminar.setAttribute('aria-label', `Eliminar ${item.pieza} de la orden`);
-        eliminar.addEventListener('click', () => eliminarPieza(item));
-        fila.insertCell().appendChild(eliminar);
-      });
-      renumerarYTotalizar();
-      if (r.inventario) inventario = r.inventario;
-      mostrarDisponible();
+      }
     }
 
-    async function eliminarPieza(item) {
-      const ok = await confirmar(`Se quitará «${item.pieza}» (${item.cantidad}) de la orden de servicio.`, {
-        titulo: '¿Eliminar de la orden?', aceptar: 'Sí, eliminar'
-      });
-      if (!ok) return;
+    const recargar = () => Api.obtener('herramientas.php').then(pintar).catch(avisarErrorDeCarga);
+
+    async function cambiarEstatus(accion, h) {
+      if (accion === 'rechazar' || accion === 'cancelar') {
+        const ok = await confirmar(accion === 'rechazar'
+          ? `Se rechazará la solicitud de ${h.cantidad} × ${h.pieza}.`
+          : `Se quitará de la orden el pedido de ${h.cantidad} × ${h.pieza}.`, {
+          titulo: accion === 'rechazar' ? '¿Rechazar la solicitud?' : '¿Cancelar el pedido?',
+          aceptar: accion === 'rechazar' ? 'Sí, rechazar' : 'Sí, cancelar'
+        });
+        if (!ok) return;
+      }
       try {
-        const r = await Api.enviarJSON('herramientas.php', { accion: 'eliminar', pieza: item.clave });
-        pintarOrden(r);
-        avisar(r.mensaje, 'ok', 'Pedido eliminado');
+        const r = await Api.enviarJSON('herramientas.php', { accion, id: h.id });
+        pintar(r);
+        avisar(r.mensaje, 'ok', accion === 'cancelar' ? 'Pedido cancelado' : 'Solicitud actualizada');
       } catch (error) {
         avisarError(error);
+        if (error.estado === 409) recargar();
+      }
+    }
+
+    async function agregarInventario(p, entrada, botonAgregar) {
+      const unidades = Number(entrada.value);
+      if (!entrada.value || !Number.isInteger(unidades) || unidades < 1 || unidades > 100) {
+        entrada.focus();
+        return avisar('Escribe una cantidad entera entre 1 y 100.', 'error');
+      }
+      botonAgregar.disabled = true;
+      try {
+        const r = await Api.enviarJSON('herramientas.php', { accion: 'inventario', pieza: p.clave, cantidad: unidades });
+        pintar(r);
+        avisar(r.mensaje, 'ok');
+      } catch (error) {
+        avisarError(error);
+        botonAgregar.disabled = false;
       }
     }
 
@@ -1845,26 +2109,32 @@
       if (enviando) return;
       const opcion = select.selectedOptions[0];
       const unidades = Number(cantidad.value);
-      const info = opcion ? inventario[opcion.value] : null;
+      const info = opcion ? inventarioActual.get(opcion.value) : null;
 
       if (!opcion) return avisar('Elige una pieza de la lista.', 'error', 'Falta la pieza');
       if (!cantidad.value || !Number.isInteger(unidades) || unidades < 1 || unidades > 10) {
         cantidad.focus();
         return avisar('Escribe una cantidad entera entre 1 y 10.', 'error', 'Cantidad no válida');
       }
-      if (info && unidades > info.disponible) {
+      if (info && unidades > info.existencias) {
         cantidad.focus();
-        return avisar(info.disponible > 0
-          ? `Solo quedan ${info.disponible} en el inventario de «${opcion.textContent.trim()}».`
-          : `Ya no hay existencias de «${opcion.textContent.trim()}» en el inventario.`, 'error', 'Sin existencias suficientes');
+        return avisar(info.existencias > 0
+          ? `Solo hay ${info.existencias} de «${info.pieza}» en el inventario.`
+          : `Ya no hay existencias de «${info.pieza}» en el inventario.`, 'error', 'Sin existencias suficientes');
       }
 
       enviando = true;
       boton.disabled = true;
       try {
-        const r = await Api.enviarJSON('herramientas.php', { pieza: opcion.value, cantidad: unidades });
-        pintarOrden(r);
+        const r = await Api.enviarJSON('herramientas.php', {
+          accion: 'solicitar',
+          pieza: opcion.value,
+          cantidad: unidades,
+          cita_id: citaSelect && citaSelect.value ? Number(citaSelect.value) : null
+        });
+        pintar(r);
         cantidad.value = '';
+        if (citaSelect) citaSelect.value = '';
         avisar(r.mensaje, 'ok', 'Herramienta solicitada');
       } catch (error) {
         avisarError(error);
@@ -1885,12 +2155,10 @@
       }
     });
 
-    // Estado inicial: la orden de servicio y el inventario guardados en la base de datos.
-    renumerarYTotalizar();
+    // Las citas pendientes cambian cuando se agenda o se atiende una.
+    Eventos.escuchar('citas-cambiaron', recargar);
     filtrarPiezas();
-    Api.obtener('herramientas.php')
-      .then(pintarOrden)
-      .catch(avisarErrorDeCarga);
+    recargar();
   }
 
   /* ===================================================================
@@ -2045,11 +2313,335 @@
   }
 
   /* ===================================================================
+     6b. MIS VEHÍCULOS  (#vehiculosPanel, dentro de Mi Cuenta)
+     Solo para clientes (permiso vehiculos.propios). Son las unidades que
+     aparecen al agendar una cita.
+     =================================================================== */
+  function iniciarVehiculos() {
+    const panel = $('#vehiculosPanel');
+    if (!quitarSiNoPuede('vehiculos.propios', panel) || !panel) return;
+
+    const tabla = $('#tablaVehiculos');
+    const marca = $('#vehMarca');
+    const modelo = $('#vehModelo');
+    const anio = $('#vehAnio');
+    const placas = $('#vehPlacas');
+    const boton = $('#btnAgregarVehiculo');
+    if (!tabla || !tabla.tBodies[0] || !marca || !modelo || !anio || !placas || !boton) return;
+
+    const maxAnio = new Date().getFullYear() + 1;
+    anio.max = String(maxAnio);
+
+    function pintar(vehiculos) {
+      llenarTabla(tabla.tBodies[0], vehiculos, 6, 'Aún no registras vehículos. Agrega uno para poder agendar citas.', (fila, v, i) => {
+        celdas(fila, [i + 1, v.marca, v.modelo, v.anio, v.placas || '—', botonMini('Eliminar', () => eliminar(v), 'peligro')]);
+      });
+    }
+
+    async function eliminar(v) {
+      if (!(await confirmar(`Se eliminará ${v.marca} ${v.modelo} ${v.anio}. Sus citas anteriores se conservan.`,
+        { titulo: '¿Eliminar vehículo?', aceptar: 'Sí, eliminar' }))) return;
+      try {
+        const r = await Api.enviarJSON('vehiculos.php', { accion: 'eliminar', id: v.id });
+        pintar(r.vehiculos);
+        avisar(r.mensaje, 'ok');
+        Eventos.emitir('vehiculos-cambiaron');
+      } catch (error) {
+        avisarError(error);
+      }
+    }
+
+    placas.addEventListener('input', () => {
+      placas.value = placas.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    });
+
+    let enviando = false;
+    async function agregar() {
+      if (enviando) return;
+      const errores = [];
+      if (marca.value.trim().length < 2) errores.push('Escribe la marca.');
+      if (modelo.value.trim().length < 2) errores.push('Escribe el modelo.');
+      const a = Number(anio.value);
+      if (!Number.isInteger(a) || a < 1950 || a > maxAnio) errores.push(`El año debe estar entre 1950 y ${maxAnio}.`);
+      if (placas.value && !/^[A-Z0-9-]{5,10}$/.test(placas.value)) errores.push('Las placas deben tener de 5 a 10 letras, números o guiones.');
+      if (errores.length) return avisar('Revisa los datos del vehículo:\n\n• ' + errores.join('\n• '), 'error');
+
+      enviando = true;
+      boton.disabled = true;
+      try {
+        const r = await Api.enviarJSON('vehiculos.php', {
+          accion: 'agregar', marca: marca.value.trim(), modelo: modelo.value.trim(), anio: a, placas: placas.value
+        });
+        pintar(r.vehiculos);
+        [marca, modelo, anio, placas].forEach((campo) => { campo.value = ''; });
+        avisar(r.mensaje, 'ok');
+        Eventos.emitir('vehiculos-cambiaron');
+      } catch (error) {
+        avisarError(error);
+      } finally {
+        enviando = false;
+        boton.disabled = false;
+      }
+    }
+
+    boton.addEventListener('click', (e) => {
+      e.preventDefault();
+      agregar();
+    });
+
+    Api.obtener('vehiculos.php').then((r) => pintar(r.vehiculos)).catch(avisarErrorDeCarga);
+  }
+
+  /* ===================================================================
+     6c. CAMBIAR CONTRASEÑA  (#passwordPanel, dentro de Mi Cuenta)
+     Todos los perfiles. Pide la contraseña actual; cuenta.php la verifica.
+     =================================================================== */
+  function iniciarCambioPassword() {
+    const actual = $('#passActual');
+    const nueva = $('#passNueva');
+    const confirmar = $('#passConfirmar');
+    const boton = $('#btnCambiarPassword');
+    if (!actual || !nueva || !confirmar || !boton) return;
+
+    async function cambiar() {
+      let mensaje = '';
+      if (!actual.value) mensaje = 'Escribe tu contraseña actual.';
+      else if (nueva.value.length < CONFIG.passwordMin || !/[A-Za-z]/.test(nueva.value) || !/\d/.test(nueva.value)) {
+        mensaje = `La nueva contraseña debe tener al menos ${CONFIG.passwordMin} caracteres y combinar letras y números.`;
+      } else if (nueva.value !== confirmar.value) mensaje = 'La confirmación no coincide con la nueva contraseña.';
+      if (mensaje) return avisar(mensaje, 'error');
+
+      const datos = new FormData();
+      datos.append('password_actual', actual.value);
+      datos.append('password_nueva', nueva.value);
+      datos.append('password_confirmar', confirmar.value);
+      boton.disabled = true;
+      try {
+        const r = await Api.enviarArchivos('cuenta.php', datos);
+        [actual, nueva, confirmar].forEach((campo) => { campo.value = ''; });
+        avisar(r.mensaje, 'ok');
+      } catch (error) {
+        avisarError(error);
+      } finally {
+        boton.disabled = false;
+      }
+    }
+
+    boton.addEventListener('click', (e) => {
+      e.preventDefault();
+      cambiar();
+    });
+  }
+
+  /* ===================================================================
+     6d. USUARIOS  (#usuarios) — solo administrador
+     - Solicitudes pendientes: aprobar (con el perfil elegido, se crea el
+       usuario y ya puede iniciar sesión) o rechazar.
+     - Usuarios del sistema: cambiar perfil, activar/desactivar y
+       restablecer la contraseña (se genera una temporal).
+     - Bitácora: los últimos movimientos (quién hizo qué y cuándo).
+     =================================================================== */
+  function iniciarUsuarios() {
+    const panel = $('#usuarios');
+    if (!panel) return;
+
+    const tablaSolicitudes = $('#tablaSolicitudes');
+    const tablaUsuarios = $('#tablaUsuarios');
+    const tablaBitacora = $('#tablaBitacora');
+    const botonBitacora = $('#btnActualizarBitacora');
+    const tarjeta = (tabla) => (tabla ? tabla.closest('fieldset') : null);
+
+    const revisa = quitarSiNoPuede('solicitudes.revisar', tarjeta(tablaSolicitudes)) && !!tablaSolicitudes;
+    const administra = quitarSiNoPuede('usuarios.administrar', tarjeta(tablaUsuarios)) && !!tablaUsuarios;
+    const bitacora = quitarSiNoPuede('bitacora.ver', tarjeta(tablaBitacora)) && !!tablaBitacora;
+
+    let roles = [];
+    const opcionesRoles = () => roles.map((r) => ({ valor: r.clave, texto: r.nombre }));
+
+    // Contraseña temporal: 10 caracteres con letras y números (sin 0/O ni 1/l para no confundirse).
+    function passwordTemporal() {
+      const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
+      const numeros = '23456789';
+      const todos = letras + numeros;
+      const azar = crypto.getRandomValues(new Uint32Array(10));
+      const mayus = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const minus = 'abcdefghijkmnpqrstuvwxyz';
+      let p = mayus[azar[0] % mayus.length] + minus[azar[1] % minus.length] + numeros[azar[2] % numeros.length];
+      for (let i = 3; i < 10; i++) p += todos[azar[i] % todos.length];
+      return p;
+    }
+
+    /* ---------- Solicitudes ---------- */
+    function pintarSolicitudes(solicitudes) {
+      llenarTabla(tablaSolicitudes.tBodies[0], solicitudes, 7, 'No hay solicitudes pendientes.', (fila, s, i) => {
+        const perfil = document.createElement('select');
+        llenarSelect(perfil, opcionesRoles());
+        perfil.value = 'cliente';
+        perfil.setAttribute('aria-label', 'Perfil para ' + s.usuario);
+        celdas(fila, [
+          i + 1,
+          [crear('strong', s.nombre), crear('small', `${s.edad} años · ${s.lugar}`)],
+          s.usuario,
+          [crear('span', s.email), crear('small', s.telefono)],
+          [crear('span', textoFechaHora(s.creado)), crear('small', 'Capturó: ' + s.registrado_por)],
+          perfil,
+          [
+            botonMini('Aprobar', () => revisar(s, 'aprobar', perfil.value)),
+            botonMini('Rechazar', () => revisar(s, 'rechazar'), 'peligro')
+          ]
+        ]);
+      });
+    }
+
+    async function revisar(s, accion, rol) {
+      const cuerpo = { id: s.id, accion };
+      if (accion === 'aprobar') {
+        const nombreRol = (roles.find((r) => r.clave === rol) || {}).nombre || rol;
+        if (!(await confirmar(`Se creará la cuenta "${s.usuario}" con el perfil ${nombreRol}.`,
+          { titulo: '¿Aprobar la solicitud?', aceptar: 'Sí, aprobar' }))) return;
+        cuerpo.rol = rol;
+      } else {
+        const motivo = await preguntar(`Escribe el motivo del rechazo de "${s.usuario}" (opcional).`,
+          { titulo: 'Rechazar solicitud', aceptar: 'Rechazar', placeholder: 'Motivo (opcional)' });
+        if (motivo === null) return;
+        cuerpo.motivo = motivo.trim();
+      }
+      try {
+        const r = await Api.enviarJSON('solicitudes.php', cuerpo);
+        pintarSolicitudes(r.solicitudes);
+        avisar(r.mensaje, 'ok');
+        if (administra) cargarUsuarios();
+        if (bitacora) cargarBitacora();
+      } catch (error) {
+        avisarError(error);
+        if (error.estado === 409) cargarSolicitudes();
+      }
+    }
+
+    function cargarSolicitudes() {
+      return Api.obtener('solicitudes.php')
+        .then((r) => {
+          if (r.roles) roles = r.roles;
+          pintarSolicitudes(r.solicitudes);
+        })
+        .catch(avisarErrorDeCarga);
+    }
+
+    /* ---------- Usuarios ---------- */
+    function pintarUsuarios(usuarios) {
+      llenarTabla(tablaUsuarios.tBodies[0], usuarios, 6, 'No hay usuarios.', (fila, u, i) => {
+        const perfil = document.createElement('select');
+        llenarSelect(perfil, opcionesRoles());
+        perfil.value = u.rol;
+        perfil.disabled = u.soyYo; // nadie cambia su propio perfil
+        perfil.setAttribute('aria-label', 'Perfil de ' + u.usuario);
+        perfil.addEventListener('change', () => cambiar(u, { accion: 'rol', rol: perfil.value }, () => { perfil.value = u.rol; }));
+
+        const acciones = [];
+        if (!u.soyYo) {
+          acciones.push(u.activo
+            ? botonMini('Desactivar', () => cambiar(u, { accion: 'activo', activo: false }), 'peligro')
+            : botonMini('Activar', () => cambiar(u, { accion: 'activo', activo: true })));
+        }
+        acciones.push(botonMini('Nueva contraseña', () => restablecer(u), 'btn-secundario'));
+
+        const usuario = [crear('strong', u.usuario)];
+        if (u.soyYo) usuario.push(crear('small', '(tú)'));
+        celdas(fila, [i + 1, usuario, [crear('span', u.nombre), crear('small', u.email || '')], perfil,
+          etiquetaEstatus(u.activo ? 'activo' : 'inactivo'), acciones]);
+      });
+    }
+
+    async function cambiar(u, cuerpo, alFallar) {
+      if (cuerpo.accion === 'rol') {
+        const nombreRol = (roles.find((r) => r.clave === cuerpo.rol) || {}).nombre || cuerpo.rol;
+        if (!(await confirmar(`El perfil de "${u.usuario}" cambiará a ${nombreRol}. Se aplica de inmediato.`,
+          { titulo: '¿Cambiar perfil?', aceptar: 'Sí, cambiar' }))) {
+          if (alFallar) alFallar();
+          return;
+        }
+      }
+      if (cuerpo.accion === 'activo' && !cuerpo.activo
+        && !(await confirmar(`La cuenta "${u.usuario}" ya no podrá iniciar sesión y su sesión abierta se cerrará.`,
+          { titulo: '¿Desactivar la cuenta?', aceptar: 'Sí, desactivar' }))) {
+        return;
+      }
+      try {
+        const r = await Api.enviarJSON('usuarios.php', Object.assign({ id: u.id }, cuerpo));
+        pintarUsuarios(r.usuarios);
+        avisar(r.mensaje, 'ok');
+        if (bitacora) cargarBitacora();
+      } catch (error) {
+        if (alFallar) alFallar();
+        avisarError(error);
+      }
+    }
+
+    async function restablecer(u) {
+      if (!(await confirmar(`Se generará una contraseña temporal para "${u.usuario}".`,
+        { titulo: '¿Restablecer contraseña?', aceptar: 'Sí, restablecer' }))) return;
+      const password = passwordTemporal();
+      try {
+        await Api.enviarJSON('usuarios.php', { accion: 'password', id: u.id, password });
+        avisar(`Nueva contraseña de "${u.usuario}": ${password}\n\nCompártela de forma segura; la persona puede cambiarla en Mi Cuenta.`, 'ok');
+        if (bitacora) cargarBitacora();
+      } catch (error) {
+        avisarError(error);
+      }
+    }
+
+    function cargarUsuarios() {
+      return Api.obtener('usuarios.php')
+        .then((r) => {
+          roles = r.roles;
+          pintarUsuarios(r.usuarios);
+        })
+        .catch(avisarErrorDeCarga);
+    }
+
+    /* ---------- Bitácora ---------- */
+    // "solicitud_aprobada" -> "Solicitud aprobada"
+    const textoAccion = (a) => {
+      const t = String(a).replace(/_/g, ' ');
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    };
+
+    function cargarBitacora() {
+      return Api.obtener('bitacora.php')
+        .then((r) => {
+          llenarTabla(tablaBitacora.tBodies[0], r.registros, 4, 'Sin movimientos.', (fila, b) => {
+            celdas(fila, [textoFechaHora(b.fecha), b.usuario || '—', textoAccion(b.accion),
+              [crear('span', b.detalle || '—'), crear('small', b.ip ? 'IP ' + b.ip : '')]]);
+          });
+        })
+        .catch(avisarErrorDeCarga);
+    }
+
+    if (botonBitacora) {
+      botonBitacora.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (bitacora) cargarBitacora().then(() => Sonido.tocar('click'));
+      });
+    }
+
+    // Al capturar una solicitud en "Registro" aparece aquí sin recargar.
+    Eventos.escuchar('solicitudes', () => { if (revisa) cargarSolicitudes(); });
+
+    // Primero los usuarios (traen la lista de perfiles), luego lo demás.
+    (administra ? cargarUsuarios() : Promise.resolve()).then(() => {
+      if (revisa) cargarSolicitudes();
+      if (bitacora) cargarBitacora();
+    });
+  }
+
+  /* ===================================================================
      7. AJUSTES  (#ajustes)
      - Color de fuente  -> cambia la variable CSS --text
      - Color de fondo   -> cambia la variable CSS --bg
      - Volumen / Silenciar -> controla el volumen de los sonidos de la página
-     Las preferencias se recuerdan entre visitas.
+     Las preferencias se guardan por usuario en la base de datos
+     (ajustes.php), así se conservan en cualquier computadora. En el
+     navegador queda una copia para aplicarlas al instante al cargar.
      =================================================================== */
   function iniciarAjustes() {
     const fuente = $('#fontColor');
@@ -2072,7 +2664,15 @@
       { fontColor: null, bgColor: null, volumen: Number(volumen.value), previo: Number(volumen.value) || 50, silenciado: false },
       Almacen.leer(CLAVES.ajustes, {})
     );
-    const guardar = () => Almacen.guardar(CLAVES.ajustes, estado);
+    // Copia local inmediata y, medio segundo después del último cambio, al servidor.
+    let pendienteServidor = null;
+    const guardar = () => {
+      Almacen.guardar(CLAVES.ajustes, estado);
+      clearTimeout(pendienteServidor);
+      pendienteServidor = setTimeout(() => {
+        Api.enviarJSON('ajustes.php', estado).catch((error) => console.error('[MecaGest] Ajustes:', error));
+      }, 500);
+    };
 
     /* ---------- Colores ---------- */
     // Contraste contra el blanco de las tarjetas, para no dejar el texto ilegible.
@@ -2155,101 +2755,19 @@
 
     estado.silenciado = estado.volumen === 0;
     refrescarSonido();
-  }
 
-  /* ===================================================================
-     7b. USUARIOS  (#usuarios) – solo administrador
-     Lista de usuarios registrados con búsqueda, filtro por perfil y
-     botón para activar o desactivar cada cuenta (usuarios.php).
-     =================================================================== */
-  function iniciarUsuarios() {
-    const panel = $('#usuarios');
-    const tbody = $('#tablaUsuarios tbody');
-    const buscar = $('#buscarUsuario');
-    const filtro = $('#filtroPerfil');
-    const resumen = $('#resumenUsuarios');
-    if (!panel || !tbody || !buscar || !filtro || !resumen) return;
-
-    let usuarios = [];
-
-    function pintar() {
-      const texto = normalizar(buscar.value);
-      const perfil = filtro.value;
-      const visibles = usuarios.filter((u) =>
-        (!perfil || u.rol === perfil)
-        && (!texto || [u.usuario, u.nombre, u.email || ''].some((v) => normalizar(v).includes(texto))));
-
-      tbody.replaceChildren();
-      visibles.forEach((u, i) => {
-        const fila = tbody.insertRow();
-        if (!u.activo) fila.className = 'fila-inactiva';
-        [i + 1, u.usuario, u.nombre, u.perfil, u.email || '—', u.creado].forEach((t) => {
-          fila.insertCell().textContent = t;
-        });
-        if (u.esYo) {
-          const yo = document.createElement('span');
-          yo.className = 'etiqueta-yo';
-          yo.textContent = 'Tú';
-          fila.cells[1].appendChild(yo);
-        }
-        const estado = document.createElement('span');
-        estado.className = `estado-usuario ${u.activo ? 'activo' : 'inactivo'}`;
-        estado.textContent = u.activo ? 'Activo' : 'Inactivo';
-        fila.insertCell().appendChild(estado);
-
-        const celda = fila.insertCell();
-        if (u.esYo) {
-          celda.textContent = '—';
-        } else {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = `btn-tabla ${u.activo ? 'peligro' : 'exito'}`;
-          b.textContent = u.activo ? 'Desactivar' : 'Activar';
-          b.addEventListener('click', () => cambiarEstado(u));
-          celda.appendChild(b);
-        }
-      });
-      if (!visibles.length) {
-        const celda = tbody.insertRow().insertCell();
-        celda.colSpan = 8;
-        celda.textContent = 'No hay usuarios que coincidan con la búsqueda.';
-      }
-      const activos = usuarios.filter((u) => u.activo).length;
-      resumen.textContent = `${usuarios.length} usuario(s) registrados · ${activos} activo(s) · `
-        + `${usuarios.length - activos} inactivo(s). Mostrando ${visibles.length}.`;
-    }
-
-    async function cambiarEstado(u) {
-      const activar = !u.activo;
-      const ok = await confirmar(activar
-        ? `${u.nombre} podrá volver a iniciar sesión.`
-        : `${u.nombre} ya no podrá iniciar sesión hasta que lo vuelvas a activar.`, {
-        titulo: activar ? '¿Activar la cuenta?' : '¿Desactivar la cuenta?',
-        aceptar: activar ? 'Sí, activar' : 'Sí, desactivar'
-      });
-      if (!ok) return;
-      try {
-        const r = await Api.enviarJSON('usuarios.php', { usuario: u.usuario, activo: activar });
-        usuarios = r.usuarios;
-        pintar();
-        avisar(r.mensaje, 'ok', activar ? 'Cuenta activada' : 'Cuenta desactivada');
-      } catch (error) {
-        avisarError(error);
-      }
-    }
-
-    buscar.addEventListener('input', pintar);
-    filtro.addEventListener('change', pintar);
-    // Enter en la búsqueda no envía el formulario.
-    buscar.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
-
-    // Se recarga la lista cada vez que se abre el apartado.
-    const cargar = () => Api.obtener('usuarios.php')
-      .then((r) => { usuarios = r.usuarios; pintar(); })
-      .catch(avisarErrorDeCarga);
-    const radio = $('#tab-usuarios');
-    if (radio) radio.addEventListener('change', () => { if (radio.checked) cargar(); });
-    cargar();
+    // Lo guardado en la base de datos manda (por si se cambió desde otra computadora).
+    Api.obtener('ajustes.php')
+      .then((r) => {
+        if (!r.ajustes) return;
+        Object.assign(estado, r.ajustes);
+        if (estado.fontColor && REGEX_HEX.test(estado.fontColor)) aplicarFuente(estado.fontColor);
+        if (estado.bgColor && REGEX_HEX.test(estado.bgColor)) aplicarFondo(estado.bgColor);
+        estado.silenciado = estado.volumen === 0;
+        refrescarSonido();
+        Almacen.guardar(CLAVES.ajustes, estado);
+      })
+      .catch((error) => console.error('[MecaGest] Ajustes:', error));
   }
 
   /* ===================================================================
@@ -2378,6 +2896,7 @@
      =================================================================== */
   function iniciarModulos(sesion) {
     Api.csrf = sesion.csrf || '';
+    Sesion.datos = sesion;
     modoPublico = sesion.estado === 'publico';
     // Las preferencias de "Ajustes" se guardan por usuario.
     CLAVES.ajustes = `${CLAVES.ajustes}_${sesion.usuario}`;
@@ -2391,6 +2910,8 @@
       ['Agendar Cita', iniciarAgendar],
       ['Herramientas', iniciarHerramientas],
       ['Mi Cuenta', iniciarCuenta],
+      ['Mis vehículos', iniciarVehiculos],
+      ['Cambiar contraseña', iniciarCambioPassword],
       ['Usuarios', iniciarUsuarios],
       ['Aviso de sesión', () => iniciarAvisoSesion(sesion)]
     ];

@@ -16,7 +16,7 @@ const HORA_CIERRA      = '20:00';
 const HORARIO_MIN_MIN  = 60;      // rango mínimo de contacto, en minutos
 
 const TITULOS_MASCULINOS = ['Sr.'];
-const TITULOS_FEMENINOS  = ['Sra.', 'Stra.'];
+const TITULOS_FEMENINOS  = ['Sra.', 'Srta.'];
 
 // RFC: 3 letras (persona moral) o 4 (persona física) + fecha AAMMDD + homoclave de 3.
 const REGEX_RFC = '/^[A-ZÑ&]{3,4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$/u';
@@ -71,7 +71,7 @@ function correo_valido(string $correo): bool
 }
 
 /** Devuelve el motivo por el que la contraseña no es segura, o null si está bien. */
-function error_password(string $pass, string $usuario): ?string
+function error_password(string $pass, string $usuario = ''): ?string
 {
     if (strlen($pass) < PASSWORD_MIN || strlen($pass) > 128) {
         return 'La contraseña debe tener al menos ' . PASSWORD_MIN . ' caracteres.';

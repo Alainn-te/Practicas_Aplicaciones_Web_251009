@@ -83,10 +83,11 @@ if ($espera > 0) {
 }
 
 // ---------- ¿Los datos coinciden con una cuenta activa? ----------
+// (La solicitud de registro aprobada guarda el id del usuario que se creó con ella.)
 $consulta = $pdo->prepare(
-    'SELECT u.usuario, u.password
+    'SELECT u.id, u.usuario, u.password
        FROM usuarios u
-       JOIN solicitudes_registro s ON s.usuario = u.usuario
+       JOIN solicitudes_registro s ON s.usuario_creado_id = u.id
       WHERE u.usuario = ? AND s.email = ? AND s.fecha_nacimiento = ? AND u.activo = 1
       LIMIT 1'
 );
@@ -110,11 +111,12 @@ if (password_verify($nueva, $cuenta['password'])) {
 }
 
 // ---------- Se guarda la contraseña nueva ----------
-$pdo->prepare('UPDATE usuarios SET password = ? WHERE usuario = ?')
-    ->execute([password_hash($nueva, PASSWORD_DEFAULT), $cuenta['usuario']]);
+$pdo->prepare('UPDATE usuarios SET password = ? WHERE id = ?')
+    ->execute([password_hash($nueva, PASSWORD_DEFAULT), $cuenta['id']]);
 
-// Se quitan los bloqueos del login y de la recuperación para esa cuenta.
+// Se quitan los bloqueos del login (tabla intentos_login) y de la recuperación para esa cuenta.
 limite_limpiar($pdo, $claveUsuario);
-limite_limpiar($pdo, 'login:u:' . mb_strtolower($cuenta['usuario']));
+$pdo->prepare('DELETE FROM intentos_login WHERE usuario = ?')->execute([$cuenta['usuario']]);
+registrar_bitacora('password_recuperado', 'Contraseña cambiada desde «¿Olvidaste tu contraseña?»', (int) $cuenta['id']);
 
 responder(200, ['ok' => true, 'usuario' => $cuenta['usuario']]);
