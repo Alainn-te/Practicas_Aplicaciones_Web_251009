@@ -58,7 +58,10 @@ Citas:       Cliente (o gerente/admin a su nombre) agenda ──► programada
              ──► confirmada / reprogramada ──► atendida       (o cancelada antes)
 
 Herramientas: Gerente/admin solicita ──► solicitada ──► Admin aprueba (se descuenta del
-             inventario) ──► aprobada ──► Gerente/admin entrega ──► entregada   (o rechazada)
+             inventario) ──► aprobada ──► Gerente/admin entrega ──► entregada
+             ──► (solo herramientas) Gerente/admin marca devuelta ──► devuelta (regresa al inventario)
+             Si no hay suficientes libres: ──► en espera ──(se desocupan)──► solicitada + aviso
+             (en espera o solicitada se puede rechazar o cancelar)
 ```
 
 **Reglas del taller para las citas:** lunes a sábado de 08:00 a 18:00; las citas duran 1 hora
@@ -97,6 +100,7 @@ en la misma sucursal; máximo 3 citas pendientes por cliente; hasta 6 meses de a
 | `includes/api.php` | Lógica | Funciones comunes: revisar sesión, permiso y CSRF; validar contraseñas; guardar archivos. |
 | `database/mecagest.sql` | Base de datos | Crea la base `mecagest` desde cero con sus tablas y datos de prueba. |
 | `database/actualizar_mecagest.sql` | Base de datos | Agrega lo nuevo a una base que ya existe **sin borrar datos** (correrlo una vez). |
+| `database/actualizar_mecagest_2_herramientas.sql` | Base de datos | Agrega el préstamo y la devolución de herramientas (correrlo una vez, después del anterior). |
 | `styless/alertas.css`, `styless/mejoras.css` | Estilo | Alertas dentro de la página, medidor de contraseña, facturación y aviso de sesión. |
 | `uploads/` | Archivos | Fotos, códigos QR y constancias (protegida con `.htaccess`). |
 | `login.js` | Script | Mensajes del login, token CSRF, "Mostrar contraseña" y Bloq Mayús. |
@@ -115,8 +119,9 @@ en la misma sucursal; máximo 3 citas pendientes por cliente; hasta 6 meses de a
    servicio de Windows en el puerto 3306, usa ese y no inicies el de XAMPP).
 3. Base de datos:
    - **Instalación nueva:** importa `database/mecagest.sql` (borra y vuelve a crear las tablas).
-   - **Ya tenías la base con datos:** importa `database/actualizar_mecagest.sql` una sola vez;
-     agrega las tablas y columnas nuevas sin borrar nada.
+   - **Ya tenías la base con datos:** importa, una sola vez y en este orden,
+     `database/actualizar_mecagest.sql` y `database/actualizar_mecagest_2_herramientas.sql`;
+     agregan las tablas y columnas nuevas sin borrar nada.
    - phpMyAdmin (`http://localhost/phpmyadmin`): pestaña **Importar** → el archivo → **Importar**.
    - MySQL Workbench: *File > Open SQL Script* → el archivo → botón del rayo.
 4. **Contraseña de MySQL:** copia `includes/conexion.local.ejemplo.php` como
@@ -242,9 +247,42 @@ En **Mi Cuenta**, el RFC tampoco puede repetirse con otro usuario y su fecha deb
 - Un minuto antes de que la sesión se cierre por inactividad aparece "¿Sigues ahí?" con cuenta
   regresiva y los botones **Seguir conectado** / **Cerrar sesión**.
 
-### 5.7 Herramientas
-- No se puede pedir más de lo que hay en el inventario (se revisa en la página y en PHP).
-- Un pedido equivocado se puede **cancelar** mientras siga "Solicitada" (quien lo pidió o el admin).
+### 5.7 Herramientas: préstamo, devolución y aviso
+
+**Dos tipos de pieza** (columna `inventario.prestable`):
+- **Herramientas** (manuales y especializadas): se **prestan** y se **devuelven**.
+- **Refacciones** (motor, transmisión, suspensión): se **gastan** en el servicio; no regresan.
+
+**Nunca se presta más de lo que hay:**
+
+| Dato | Qué significa |
+|------|---------------|
+| Existencias | Piezas que están en el taller en este momento (las prestadas no cuentan). |
+| Prestadas | Herramientas aprobadas o entregadas que no se han devuelto. |
+| Apartadas | Solicitudes pendientes de aprobar (ya "reservan" piezas). |
+| **Libres** | Existencias − apartadas. Es lo que se puede pedir ahora. |
+| Total | Lo que tiene el taller (herramientas: existencias + prestadas). |
+
+- Una herramienta **no se puede pedir en mayor cantidad que el total** del taller
+  (por ejemplo, 2 escáneres si solo hay 1): se rechaza en la página y en PHP.
+- Si se piden **más de las libres**, la página pregunta y el pedido queda **"En espera"**
+  (no se rechaza).
+- **Aprobar** vuelve a revisar las existencias dentro de una transacción (`FOR UPDATE`): aunque
+  dos personas aprueben a la vez, el inventario nunca queda en negativo.
+
+**Devolución:** cuando una herramienta **entregada** regresa, el gerente o el admin pulsa
+**"Marcar devuelta"**: las piezas vuelven al inventario y queda anotado en la bitácora (con la
+fecha de devolución). Las refacciones no tienen ese botón (y PHP lo rechaza).
+
+**Aviso cuando se desocupa:** cada vez que se liberan piezas (devolución, cancelación o rechazo de
+una solicitud pendiente, o entrada al inventario), `herramientas.php` revisa la **lista de espera**
+en orden de llegada: los pedidos que ya alcanzan pasan a **"Solicitada"** y se marca un aviso para
+quien los pidió. Esa persona ve la alerta **"Ya hay disponible"** al entrar o al abrir la pestaña
+Herramientas (una sola vez). Quien desocupó la herramienta ve a quién se avisó.
+
+- Un pedido equivocado se puede **cancelar** mientras esté "En espera" o "Solicitada"
+  (quien lo pidió o el admin).
+- La tabla de inventario (admin) muestra libres, total, prestadas, apartadas y pedidos en espera.
 
 ---
 
@@ -299,5 +337,11 @@ En **Mi Cuenta**, el RFC tampoco puede repetirse con otro usuario y su fecha deb
 | Correo repetido | "Ese correo ya está registrado" ✅ |
 | Recuperar contraseña con usuario + correo + fecha | Cambia la contraseña y entra con la nueva ✅ |
 | RFC cuya fecha no coincide con la de nacimiento | "La fecha del RFC no coincide…" ✅ |
-| Pedir más herramientas de las que hay / cancelar un pedido | "Solo hay N…" / "Se canceló el pedido" ✅ |
+| Pedir 2 escáneres cuando el taller tiene 1 | "El taller solo tiene 1… en total" (página y PHP) ✅ |
+| Prestar el único escáner y otra persona lo pide | Su pedido queda "En espera" ✅ |
+| Marcar devuelto el escáner | Regresa al inventario; el pedido en espera pasa a "Solicitada" y se avisa a quien lo pidió ✅ |
+| Esa persona entra al sistema | Alerta "Ya hay disponible" (solo una vez) ✅ |
+| Intentar devolver una refacción | "Es una refacción: no se devuelve" ✅ |
+| Agregar inventario a una refacción con pedidos en espera | El pedido sale de espera y se avisa ✅ |
+| Gerente intenta aprobar desde la consola | 403 ✅ |
 | Cerrar sesión | Regresa al login ✅ |

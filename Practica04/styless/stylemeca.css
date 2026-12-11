@@ -975,3 +975,26 @@ td small,
     display: table;
   }
 }
+
+/* ==========================================================
+   AGREGADO – Préstamo de herramientas (en espera / devuelta)
+   ========================================================== */
+.estatus-en_espera {
+  background: #7d6608;   /* ámbar oscuro: esperando que se desocupe */
+}
+
+.estatus-devuelta {
+  background: #5d6d7e;   /* gris azulado: ya regresó al inventario */
+}
+
+/* Detalle de existencias en la tabla de inventario */
+#tablaInventario td small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+#tablaInventario td small.texto-espera {
+  color: #7d6608;
+  font-weight: 700;
+}

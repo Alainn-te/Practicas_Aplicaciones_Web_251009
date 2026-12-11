@@ -347,11 +347,15 @@ INSERT INTO citas (cliente_id, vehiculo_id, sucursal_id, fecha_hora, descripcion
 -- HERRAMIENTAS E INVENTARIO
 -- =====================================================================
 -- Catálogo con existencias. La clave es el value de cada <option> del HTML.
+--   existencias = piezas que están en el taller ahora (las prestadas no cuentan).
+--   prestable   = 1 si es una HERRAMIENTA que se presta y se devuelve;
+--                 0 si es una REFACCIÓN que se gasta (no regresa).
 CREATE TABLE inventario (
   pieza_clave  VARCHAR(50)  NOT NULL,
   pieza        VARCHAR(80)  NOT NULL,
   categoria    VARCHAR(60)  NOT NULL,
   unidad       VARCHAR(20)  NOT NULL,   -- Pieza | Juego
+  prestable    TINYINT(1)   NOT NULL DEFAULT 0,
   existencias  INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (pieza_clave)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -372,26 +376,38 @@ INSERT INTO inventario (pieza_clave, pieza, categoria, unidad, existencias) VALU
   ('compresor_resortes',  'Compresor de resortes',     'Herramienta especializada', 'Pieza', 2),
   ('scanner_obd2',        'Escáner automotriz OBD-II', 'Herramienta especializada', 'Pieza', 1);
 
--- Estatus: solicitada -> aprobada (se descuenta del inventario) -> entregada, o rechazada.
+-- Las herramientas (manuales y especializadas) se prestan y se devuelven.
+UPDATE inventario SET prestable = 1 WHERE categoria LIKE 'Herramienta%';
+
+-- Estatus de una solicitud:
+--   en_espera  -> no hay suficientes libres; se avisa cuando se desocupen
+--   solicitada -> aprobada (se descuenta del inventario) -> entregada
+--              -> devuelta (solo herramientas: regresan al inventario)
+--   rechazada  (en cualquier momento antes de aprobarse)
 CREATE TABLE herramientas_solicitadas (
   id                 INT UNSIGNED NOT NULL AUTO_INCREMENT,
   pieza_clave        VARCHAR(50)  NOT NULL,
   cantidad           TINYINT UNSIGNED NOT NULL,
   cita_id            INT UNSIGNED NULL,
-  estatus            ENUM('solicitada', 'aprobada', 'entregada', 'rechazada') NOT NULL DEFAULT 'solicitada',
+  estatus            ENUM('en_espera', 'solicitada', 'aprobada', 'entregada', 'devuelta', 'rechazada') NOT NULL DEFAULT 'solicitada',
   solicitado_por_id  INT UNSIGNED NOT NULL,
   revisado_por_id    INT UNSIGNED NULL,
+  devuelto_en        TIMESTAMP    NULL,
+  aviso_pendiente    TINYINT(1)   NOT NULL DEFAULT 0,  -- 1 = avisar a quien la pidió que ya hay disponible
   creado             TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   actualizado        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY ix_herramientas_estatus (estatus),
+  KEY ix_herramientas_pieza_estatus (pieza_clave, estatus),
+  KEY ix_herramientas_aviso (solicitado_por_id, aviso_pendiente),
   CONSTRAINT fk_herramientas_pieza          FOREIGN KEY (pieza_clave)       REFERENCES inventario (pieza_clave) ON UPDATE CASCADE,
   CONSTRAINT fk_herramientas_cita           FOREIGN KEY (cita_id)           REFERENCES citas (id) ON DELETE SET NULL,
   CONSTRAINT fk_herramientas_solicitado_por FOREIGN KEY (solicitado_por_id) REFERENCES usuarios (id),
   CONSTRAINT fk_herramientas_revisado_por   FOREIGN KEY (revisado_por_id)   REFERENCES usuarios (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Herramientas que ya tenía la orden de servicio (ya entregadas).
+-- Herramientas que ya tenía la orden de servicio (ya entregadas: están prestadas
+-- y se pueden marcar como devueltas para que regresen al inventario).
 INSERT INTO herramientas_solicitadas (pieza_clave, cantidad, estatus, solicitado_por_id, revisado_por_id) VALUES
   ('llave_combinada',     4, 'entregada', 1, 1),
   ('llave_dinamometrica', 2, 'entregada', 1, 1),

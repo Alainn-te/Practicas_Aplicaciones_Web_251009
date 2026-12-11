@@ -513,7 +513,8 @@
   const NOMBRES_ESTATUS = {
     programada: 'Programada', confirmada: 'Confirmada', reprogramada: 'Reprogramada',
     atendida: 'Atendida', cancelada: 'Cancelada', solicitada: 'Solicitada', aprobada: 'Aprobada',
-    entregada: 'Entregada', rechazada: 'Rechazada', pendiente: 'Pendiente', activo: 'Activo', inactivo: 'Inactivo'
+    entregada: 'Entregada', rechazada: 'Rechazada', pendiente: 'Pendiente', activo: 'Activo', inactivo: 'Inactivo',
+    en_espera: 'En espera', devuelta: 'Devuelta'
   };
   const etiquetaEstatus = (estatus) => crear('span', NOMBRES_ESTATUS[estatus] || estatus, 'estatus estatus-' + estatus);
 
@@ -1969,9 +1970,13 @@
      Solo existe para admin y gerente (sesion.js quita este apartado al
      cliente y herramientas.php también se lo niega).
      - Las casillas "Herramienta" / "Refacción" filtran la lista de piezas;
-       cada pieza muestra sus existencias.
+       cada pieza muestra cuántas hay libres.
      - Una solicitud queda "Solicitada" hasta que el admin la aprueba (se
        descuenta del inventario) o la rechaza; después se marca "Entregada".
+     - Las HERRAMIENTAS se prestan: al regresarlas se marcan "Devuelta" y
+       vuelven al inventario. Las REFACCIONES se gastan.
+     - Si no hay suficientes libres, el pedido queda "En espera" y, cuando se
+       desocupan, a quien lo pidió le aparece el aviso "Ya hay disponible".
      - El admin puede agregar existencias en la tarjeta "Inventario".
      =================================================================== */
   function iniciarHerramientas() {
@@ -1993,8 +1998,12 @@
     quitarSiNoPuede('herramientas.solicitar', $('fieldset', panel));
     const ajustaInventario = quitarSiNoPuede('inventario.ajustar', $('#inventarioPanel')) && !!tablaInventario;
 
-    const TEXTOS = { aprobar: 'Aprobar', rechazar: 'Rechazar', entregar: 'Entregada', cancelar: 'Cancelar pedido' };
-    const CLASES = { aprobar: '', rechazar: 'peligro', entregar: 'btn-secundario', cancelar: 'peligro' };
+    const TEXTOS = { aprobar: 'Aprobar', rechazar: 'Rechazar', entregar: 'Entregada', cancelar: 'Cancelar pedido', devolver: 'Marcar devuelta' };
+    const CLASES = { aprobar: '', rechazar: 'peligro', entregar: 'btn-secundario', cancelar: 'peligro', devolver: 'btn-secundario' };
+    const TITULOS_ACCION = {
+      aprobar: 'Solicitud aprobada', rechazar: 'Solicitud rechazada', entregar: 'Herramienta entregada',
+      cancelar: 'Pedido cancelado', devolver: 'Herramienta devuelta'
+    };
     const plural = (n, unidad) => (n === 1 ? unidad : unidad + 's');
 
     const grupos = $$('optgroup', select);
@@ -2030,7 +2039,11 @@
       inventarioActual = porClave;
       $$('option', select).forEach((o) => {
         const pieza = porClave.get(o.value);
-        if (pieza) o.textContent = `${textoOriginal.get(o.value)} (${pieza.existencias} disp.)`;
+        if (pieza) {
+          o.textContent = pieza.prestable
+            ? `${textoOriginal.get(o.value)} (${pieza.libres} libres de ${pieza.total})`
+            : `${textoOriginal.get(o.value)} (${pieza.libres} disp.)`;
+        }
       });
 
       if (citaSelect) llenarSelect(citaSelect, r.citas.map((c) => ({ valor: c.id, texto: c.texto })), 'Sin cita');
@@ -2060,12 +2073,38 @@
               agregar.click();
             }
           });
-          celdas(fila, [i + 1, p.pieza, p.categoria, `${p.existencias} ${plural(p.existencias, p.unidad)}`, [entrada, agregar]]);
+          const detalle = [crear('strong', `${p.libres} libre${p.libres === 1 ? '' : 's'}`)];
+          if (p.prestable) detalle.push(crear('small', `De ${p.total} en total · ${p.prestadas} prestada${p.prestadas === 1 ? '' : 's'}`));
+          else detalle.push(crear('small', `${p.existencias} ${plural(p.existencias, p.unidad)} en almacén`));
+          if (p.apartadas) detalle.push(crear('small', `${p.apartadas} apartada${p.apartadas === 1 ? '' : 's'} por aprobar`));
+          if (p.enEspera) detalle.push(crear('small', `${p.enEspera} pedido${p.enEspera === 1 ? '' : 's'} en espera`, 'texto-espera'));
+          celdas(fila, [i + 1, p.pieza, `${p.categoria} · ${p.prestable ? 'se presta' : 'se gasta'}`, detalle, [entrada, agregar]]);
         });
       }
     }
 
-    const recargar = () => Api.obtener('herramientas.php').then(pintar).catch(avisarErrorDeCarga);
+    // Avisos de "Ya hay disponible" para los pedidos en espera de esta persona.
+    const avisosMostrados = new Set();
+    async function mostrarAvisos(avisos) {
+      const nuevos = (avisos || []).filter((a) => !avisosMostrados.has(a.id));
+      if (!nuevos.length) return;
+      nuevos.forEach((a) => avisosMostrados.add(a.id));
+      const lista = nuevos.map((a) => `• ${a.cantidad} × ${a.pieza} (pedido #${a.id})`).join('\n');
+      await avisar(`Se desocupó lo que estabas esperando:\n${lista}\n\nTu pedido pasó a «Solicitada»; falta que el administrador lo apruebe.`,
+        'ok', 'Ya hay disponible');
+      try {
+        await Api.enviarJSON('herramientas.php', { accion: 'avisos_vistos', ids: nuevos.map((a) => a.id) });
+      } catch (e) {
+        /* si falla, el aviso vuelve a salir la próxima vez */
+      }
+    }
+
+    function pintarYAvisar(r) {
+      pintar(r);
+      mostrarAvisos(r.avisos);
+    }
+
+    const recargar = () => Api.obtener('herramientas.php').then(pintarYAvisar).catch(avisarErrorDeCarga);
 
     async function cambiarEstatus(accion, h) {
       if (accion === 'rechazar' || accion === 'cancelar') {
@@ -2080,7 +2119,8 @@
       try {
         const r = await Api.enviarJSON('herramientas.php', { accion, id: h.id });
         pintar(r);
-        avisar(r.mensaje, 'ok', accion === 'cancelar' ? 'Pedido cancelado' : 'Solicitud actualizada');
+        await avisar(r.mensaje, 'ok', TITULOS_ACCION[accion] || 'Solicitud actualizada');
+        mostrarAvisos(r.avisos);
       } catch (error) {
         avisarError(error);
         if (error.estado === 409) recargar();
@@ -2097,7 +2137,8 @@
       try {
         const r = await Api.enviarJSON('herramientas.php', { accion: 'inventario', pieza: p.clave, cantidad: unidades });
         pintar(r);
-        avisar(r.mensaje, 'ok');
+        await avisar(r.mensaje, 'ok', 'Inventario actualizado');
+        mostrarAvisos(r.avisos);
       } catch (error) {
         avisarError(error);
         botonAgregar.disabled = false;
@@ -2116,11 +2157,18 @@
         cantidad.focus();
         return avisar('Escribe una cantidad entera entre 1 y 10.', 'error', 'Cantidad no válida');
       }
-      if (info && unidades > info.existencias) {
+      if (info && info.prestable && unidades > info.total) {
         cantidad.focus();
-        return avisar(info.existencias > 0
-          ? `Solo hay ${info.existencias} de «${info.pieza}» en el inventario.`
-          : `Ya no hay existencias de «${info.pieza}» en el inventario.`, 'error', 'Sin existencias suficientes');
+        return avisar(`El taller solo tiene ${info.total} de «${info.pieza}» en total.`, 'error', 'Cantidad mayor a la del taller');
+      }
+      if (info && unidades > info.libres) {
+        const ok = await confirmar(
+          `Ahora hay ${info.libres} libre${info.libres === 1 ? '' : 's'} de «${info.pieza}»`
+            + (info.prestable ? ` (${info.prestadas} prestada${info.prestadas === 1 ? '' : 's'}).` : '.')
+            + '\n\nTu pedido puede quedar EN ESPERA y te avisaremos en cuanto se desocupen.',
+          { titulo: 'No hay suficientes libres', aceptar: 'Dejar en espera', cancelar: 'Cancelar' }
+        );
+        if (!ok) return;
       }
 
       enviando = true;
@@ -2135,7 +2183,7 @@
         pintar(r);
         cantidad.value = '';
         if (citaSelect) citaSelect.value = '';
-        avisar(r.mensaje, 'ok', 'Herramienta solicitada');
+        avisar(r.mensaje, r.enEspera ? 'click' : 'ok', r.enEspera ? 'Pedido en espera' : 'Herramienta solicitada');
       } catch (error) {
         avisarError(error);
       } finally {
@@ -2157,6 +2205,9 @@
 
     // Las citas pendientes cambian cuando se agenda o se atiende una.
     Eventos.escuchar('citas-cambiaron', recargar);
+    // Al abrir la pestaña se revisa si algo se desocupó (aviso "Ya hay disponible").
+    const radioHerramientas = $('#tab-herramientas');
+    if (radioHerramientas) radioHerramientas.addEventListener('change', () => { if (radioHerramientas.checked) recargar(); });
     filtrarPiezas();
     recargar();
   }
