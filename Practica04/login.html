@@ -68,6 +68,7 @@
                                 aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
                     </div>
                     <p class="caps-warning" id="capsWarning" hidden>⚠ Bloq Mayús está activado</p>
+                    <p class="forgot-link"><a href="recuperar.html">¿Olvidaste tu contraseña?</a></p>
                 </div>
 
                 <button type="submit" class="btn-login" id="btnLogin">
@@ -83,7 +84,7 @@
 
             <ul class="security-notes">
                 <li>Conexión protegida con token anti-CSRF</li>
-                <li>Bloqueo tras 5 intentos fallidos</li>
+                <li>Bloqueo tras 5 intentos fallidos (guardado en el servidor)</li>
                 <li>Cierre automático tras 15 min de inactividad</li>
             </ul>
         </div>

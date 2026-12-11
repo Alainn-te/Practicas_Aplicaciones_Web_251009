@@ -13,19 +13,23 @@
  *
  * "apartados" son las secciones del menú que el perfil puede ver (includes/permisos.php).
  */
-require_once __DIR__ . '/includes/seguridad.php';
-require_once __DIR__ . '/includes/permisos.php';
+require_once __DIR__ . '/includes/api.php'; // seguridad, permisos, conexión y cuenta_activa()
 
 sin_cache();
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 
 $estado = estado_sesion();
+if ($estado === 'ok' && !cuenta_activa()) {
+    cerrar_sesion(); // el administrador desactivó la cuenta
+    $estado = 'requerida';
+}
 iniciar_sesion(); // si la sesión se cerró por inactividad, se abre una nueva para el token
 
 $respuesta = [
-    'estado' => $estado,
-    'csrf'   => token_csrf(),
+    'estado'      => $estado,
+    'csrf'        => token_csrf(),
+    'inactividad' => TIEMPO_INACTIVIDAD, // segundos sin actividad antes de cerrar la sesión
 ];
 
 if ($estado === 'ok') {

@@ -20,7 +20,7 @@
  */
 (function () {
   // Apartado -> id del radio del menú y del panel (como están en el HTML).
-  var APARTADOS = ['registro', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes'];
+  var APARTADOS = ['registro', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes', 'usuarios'];
 
   // Encabezado de la página según el perfil (el diseño no cambia, solo el texto).
   var ENCABEZADOS = {

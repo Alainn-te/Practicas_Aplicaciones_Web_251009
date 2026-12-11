@@ -1,0 +1,194 @@
+/* ==========================================================
+   MecaGest – Estilos de las mejoras
+   (seguridad de la contraseña, facturación, inventario de
+   herramientas, panel de usuarios y aviso de sesión).
+   Usa la misma paleta de stylemeca.css.
+   ========================================================== */
+
+/* ---------- Apartado "Usuarios" del menú (solo administrador) ---------- */
+#tab-usuarios:checked ~ main #usuarios {
+  display: block;
+  animation: aparecer 0.4s ease both;
+}
+
+#tab-usuarios:checked ~ .menu label[for="tab-usuarios"] {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(255, 107, 26, 0.45);
+}
+
+#tab-usuarios:focus-visible ~ .menu label[for="tab-usuarios"] {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ---------- Medidor de seguridad de la contraseña ---------- */
+.fuerza-pass {
+  --nivel: #c0392b;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.7rem;
+  width: min(100%, 20rem);
+  margin: 0.5rem 0 0 13.5rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.fuerza-pass__barra {
+  flex: 1 1 100%;
+  height: 6px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 999px;
+}
+
+.fuerza-pass__relleno {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--nivel);
+  border-radius: inherit;
+  transition: width 0.25s ease, background 0.25s ease;
+}
+
+.fuerza-pass__texto strong {
+  color: var(--nivel);
+}
+
+.fuerza-pass[data-nivel="2"] { --nivel: #e67e22; }
+.fuerza-pass[data-nivel="3"] { --nivel: #d4ac0d; }
+.fuerza-pass[data-nivel="4"] { --nivel: #27ae60; }
+.fuerza-pass[data-nivel="5"] { --nivel: #1e8449; }
+
+/* ---------- Facturación (opcional) ---------- */
+#chkFacturacion:disabled + label {
+  opacity: 0.5;
+}
+
+#registro fieldset.facturacion {
+  margin-top: 1rem;
+  scroll-margin-top: 13.5rem;
+}
+
+/* ---------- Herramientas: inventario y eliminar ---------- */
+.disponible-inventario {
+  display: block;
+  margin: 0.55rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.disponible-inventario strong {
+  color: var(--accent-dark);
+}
+
+.disponible-inventario.agotado strong {
+  color: #c0392b;
+}
+
+.btn-tabla {
+  padding: 0.35rem 0.8rem;
+  font-size: 0.8rem;
+  box-shadow: none;
+}
+
+.btn-tabla.peligro {
+  color: #c0392b;
+  background: #fff;
+  border-color: #c0392b;
+}
+
+.btn-tabla.peligro:hover {
+  color: #fff;
+  background: #c0392b;
+  box-shadow: none;
+}
+
+.btn-tabla.exito {
+  color: #1e8449;
+  background: #fff;
+  border-color: #1e8449;
+}
+
+.btn-tabla.exito:hover {
+  color: #fff;
+  background: #1e8449;
+  box-shadow: none;
+}
+
+/* ---------- Panel de usuarios ---------- */
+#usuarios fieldset {
+  margin-bottom: 1.2rem;
+}
+
+/* El buscador usa el mismo estilo que los demás campos */
+#usuarios input[type="search"] {
+  font: inherit;
+  color: var(--text);
+  background: #f7f9fa;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 0.55rem 0.8rem;
+  width: min(100%, 20rem);
+  vertical-align: middle;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.resumen-usuarios {
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.estado-usuario {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 999px;
+}
+
+.estado-usuario.activo {
+  color: #1e8449;
+  background: rgba(39, 174, 96, 0.14);
+}
+
+.estado-usuario.inactivo {
+  color: #7f8c8d;
+  background: rgba(127, 140, 141, 0.16);
+}
+
+.etiqueta-yo {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+#tablaUsuarios tr.fila-inactiva td {
+  color: var(--muted);
+}
+
+/* ---------- Aviso de sesión por inactividad ---------- */
+.alerta__cuenta {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--accent-dark);
+}
+
+/* ---------- Pantallas pequeñas ---------- */
+@media (max-width: 640px) {
+  .fuerza-pass {
+    width: 100%;
+    margin-left: 0;
+  }
+}

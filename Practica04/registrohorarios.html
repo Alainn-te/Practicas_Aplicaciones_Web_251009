@@ -7,10 +7,12 @@
     <title>MecaGest: Formulario de Registro de Nuevos Usuarios</title>
     <link rel="stylesheet" href="styless/stylemeca.css?v=3">
     <link rel="stylesheet" href="styless/sesion.css">
+    <link rel="stylesheet" href="styless/alertas.css">
+    <link rel="stylesheet" href="styless/mejoras.css">
     <!-- sesion.js pregunta a sesion.php si hay sesión iniciada; si no, regresa a login.html -->
-    <script src="sesion.js?v=2" defer></script>
+    <script src="sesion.js?v=3" defer></script>
     <script src="domicilios.js" defer></script>
-    <script src="registroscript.js?v=4" defer>
+    <script src="registroscript.js?v=6" defer>
      </script>
 </head>
 <body>
@@ -34,6 +36,7 @@
     <input type="radio" name="menu" id="tab-herramientas" class="tab-radio">
     <input type="radio" name="menu" id="tab-cuenta" class="tab-radio">
     <input type="radio" name="menu" id="tab-ajustes" class="tab-radio">
+    <input type="radio" name="menu" id="tab-usuarios" class="tab-radio">
 
     <header>
         <h1>MecaGest</h1>
@@ -49,6 +52,7 @@
             <label for="tab-herramientas" class="menu-btn">🔧 Herramientas</label>
             <label for="tab-cuenta" class="menu-btn">👤 Mi Cuenta</label>
             <label for="tab-ajustes" class="menu-btn">⚙️ Ajustes</label>
+            <label for="tab-usuarios" class="menu-btn">👥 Usuarios</label>
         </div>
     </nav>
 
@@ -206,6 +210,48 @@
             <br>
             <br>
             <button type="button" id="btnSiguiente4" class="btn-siguiente">Siguiente</button>
+            </fieldset>
+            <br>
+            <!-- Datos de facturación (opcional): se piden solo si se marca la casilla -->
+            <input type="checkbox" id="chkFacturacion">
+            <label for="chkFacturacion">Deseo agregar mis datos de facturación (opcional)</label>
+            <br>
+            <fieldset id="facturacion" class="facturacion" hidden disabled>
+                <legend>Datos de Facturación</legend>
+                <label for="factRfc">RFC:</label>
+                <input type="text" id="factRfc" maxlength="13" placeholder="TETF070101AB1">
+                <br>
+                <br>
+                <label for="factRazonSocial">Nombre o razón social:</label>
+                <input type="text" id="factRazonSocial" maxlength="120" placeholder="Felix Alain Tesillos Torres">
+                <br>
+                <br>
+                <label for="factRegimen">Régimen fiscal:</label>
+                <select id="factRegimen">
+                    <option value="">Selecciona tu régimen…</option>
+                    <option value="605">605 · Sueldos y salarios</option>
+                    <option value="612">612 · Personas físicas con actividad empresarial</option>
+                    <option value="626">626 · Régimen Simplificado de Confianza (RESICO)</option>
+                    <option value="601">601 · General de ley personas morales</option>
+                    <option value="616">616 · Sin obligaciones fiscales</option>
+                </select>
+                <br>
+                <br>
+                <label for="factUsoCfdi">Uso del CFDI:</label>
+                <select id="factUsoCfdi">
+                    <option value="">Selecciona el uso…</option>
+                    <option value="G03">G03 · Gastos en general</option>
+                    <option value="G01">G01 · Adquisición de mercancías</option>
+                    <option value="S01">S01 · Sin efectos fiscales</option>
+                </select>
+                <br>
+                <br>
+                <label for="factCodigoPostal">Código postal fiscal:</label>
+                <input type="text" id="factCodigoPostal" maxlength="5" inputmode="numeric" placeholder="73080">
+                <br>
+                <br>
+                <label for="factCorreo">Correo para recibir facturas:</label>
+                <input type="email" id="factCorreo" maxlength="150" placeholder="facturas@gmail.com">
             </fieldset>
             <br>
             <input type="checkbox" value="validado"> Acepto términos y condiciones del uso de la plataforma MecaGest.
@@ -453,6 +499,43 @@
         </div>
 
         </form>
+
+        <!-- Panel del administrador: usuarios registrados (lo llena registroscript.js) -->
+        <div id="usuarios" class="panel">
+            <fieldset>
+                <legend>Usuarios registrados</legend>
+                <label for="buscarUsuario">Buscar:</label>
+                <input type="search" id="buscarUsuario" placeholder="Nombre, usuario o correo">
+                <br>
+                <br>
+                <label for="filtroPerfil">Perfil:</label>
+                <select id="filtroPerfil">
+                    <option value="">Todos los perfiles</option>
+                    <option value="admin">Administrador</option>
+                    <option value="gerente">Gerente</option>
+                    <option value="cliente">Cliente</option>
+                </select>
+                <p id="resumenUsuarios" class="resumen-usuarios"></p>
+            </fieldset>
+            <table id="tablaUsuarios">
+                <thead>
+                    <tr>
+                        <th colspan="8">Usuarios del sistema</th>
+                    </tr>
+                    <tr>
+                        <th>No.</th>
+                        <th>Usuario</th>
+                        <th>Nombre</th>
+                        <th>Perfil</th>
+                        <th>Correo</th>
+                        <th>Registro</th>
+                        <th>Estado</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
     </main>
     
 </body>

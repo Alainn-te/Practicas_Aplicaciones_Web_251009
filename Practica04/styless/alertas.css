@@ -1,0 +1,212 @@
+/* ==========================================================
+   MecaGest – Alertas dentro de la página
+   Reemplazan a alert() / confirm() del navegador y a las
+   burbujas de validación. Usan la paleta de stylemeca.css.
+   ========================================================== */
+
+/* Mientras hay una alerta abierta, la página de atrás no se desplaza */
+.alerta-abierta {
+  overflow: hidden;
+}
+
+/* ---------- Fondo oscuro ---------- */
+.alerta-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(21, 26, 31, 0.6);
+  backdrop-filter: blur(3px);
+  animation: alerta-fondo-entra 0.18s ease both;
+}
+
+.alerta-fondo.saliendo {
+  animation: alerta-fondo-sale 0.18s ease both;
+}
+
+/* ---------- Tarjeta de la alerta ---------- */
+.alerta {
+  --tono: var(--accent);
+  --tono-suave: rgba(255, 107, 26, 0.14);
+  position: relative;
+  width: min(100%, 27rem);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: 1.4rem 1.6rem 1.4rem;
+  text-align: center;
+  color: var(--text);
+  background: var(--card);
+  border-top: 5px solid var(--tono);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(21, 26, 31, 0.4);
+  animation: alerta-entra 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.alerta-fondo.saliendo .alerta {
+  animation: alerta-sale 0.18s ease both;
+}
+
+/* Color según el tipo de alerta */
+.alerta--ok .alerta {
+  --tono: #2e9e5b;
+  --tono-suave: rgba(46, 158, 91, 0.14);
+}
+
+.alerta--error .alerta {
+  --tono: #c0392b;
+  --tono-suave: rgba(192, 57, 43, 0.12);
+}
+
+/* Marca de la página */
+.alerta__marca {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--dark);
+  border-radius: 999px;
+}
+
+.alerta__marca span {
+  color: var(--accent);
+}
+
+/* Ícono redondo */
+.alerta__icono {
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  margin: 0 auto 0.8rem;
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--tono);
+  background: var(--tono-suave);
+  border: 2px solid var(--tono);
+  border-radius: 50%;
+}
+
+.alerta__titulo {
+  margin: 0 0 0.45rem;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  color: var(--dark);
+}
+
+.alerta__mensaje {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.55;
+  color: var(--muted);
+  white-space: pre-line; /* respeta los saltos de línea de las listas */
+}
+
+/* ---------- Botones ---------- */
+.alerta__botones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 1.4rem;
+}
+
+.alerta__botones button {
+  min-width: 8.5rem;
+}
+
+.alerta .alerta__aceptar {
+  color: #fff;
+  background: var(--tono);
+  box-shadow: 0 5px 14px var(--tono-suave);
+}
+
+.alerta--click .alerta__aceptar,
+.alerta--confirmar .alerta__aceptar {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 5px 14px rgba(255, 107, 26, 0.35);
+}
+
+.alerta .alerta__cancelar {
+  color: var(--dark);
+  background: transparent;
+  border-color: var(--dark);
+  box-shadow: none;
+}
+
+.alerta .alerta__cancelar:hover {
+  color: #fff;
+  background: var(--dark);
+}
+
+/* ---------- Errores junto a cada campo ---------- */
+input.campo-invalido,
+select.campo-invalido,
+textarea.campo-invalido,
+input.campo-invalido:focus {
+  border-color: #c0392b;
+  background: #fff8f7;
+  box-shadow: 0 0 0 4px rgba(192, 57, 43, 0.14);
+}
+
+.mensaje-error {
+  display: block;
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #c0392b;
+  animation: alerta-campo 0.2s ease both;
+}
+
+.mensaje-error::before {
+  content: "⚠ ";
+}
+
+/* ---------- Animaciones ---------- */
+@keyframes alerta-fondo-entra {
+  from { opacity: 0; }
+}
+
+@keyframes alerta-fondo-sale {
+  to { opacity: 0; }
+}
+
+@keyframes alerta-entra {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+}
+
+@keyframes alerta-sale {
+  to { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+@keyframes alerta-campo {
+  from { opacity: 0; transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alerta-fondo,
+  .alerta,
+  .mensaje-error {
+    animation: none !important;
+  }
+}
+
+/* ---------- Pantallas pequeñas ---------- */
+@media (max-width: 480px) {
+  .alerta {
+    padding: 1.2rem 1.1rem;
+  }
+
+  .alerta__botones button {
+    flex: 1 1 100%;
+  }
+}

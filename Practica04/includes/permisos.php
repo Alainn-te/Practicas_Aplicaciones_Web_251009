@@ -3,7 +3,7 @@
  * MecaGest - Perfiles (roles) y los apartados que cada uno puede usar.
  *
  * Los apartados son las secciones del menú de registrohorarios.html:
- *   registro, citas, agendar, herramientas, cuenta, ajustes
+ *   registro, citas, agendar, herramientas, cuenta, ajustes, usuarios (panel del administrador)
  *
  * Esta lista es la única fuente de permisos: sesion.php se la manda a la página
  * (para mostrar solo los apartados permitidos) y los archivos PHP la revisan
@@ -12,7 +12,7 @@
 const PERFILES = [
     'admin' => [
         'nombre'    => 'Administrador',
-        'apartados' => ['registro', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes'],
+        'apartados' => ['registro', 'citas', 'agendar', 'herramientas', 'cuenta', 'ajustes', 'usuarios'],
     ],
     'gerente' => [
         'nombre'    => 'Gerente',

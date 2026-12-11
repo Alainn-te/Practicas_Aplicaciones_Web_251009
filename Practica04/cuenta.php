@@ -3,20 +3,20 @@
  * MecaGest - "Mi Cuenta" del usuario que inició sesión (solo PHP).
  * Cada usuario solo ve y cambia SUS datos (se usa el usuario de la sesión, nunca uno enviado).
  *
- *   GET  cuenta.php                      -> { ok, rfc, foto: url|null, constancia: {nombre, kb, url}|null }
+ *   GET  cuenta.php                      -> { ok, rfc, fechaNacimiento, foto: url|null, constancia: {...}|null }
  *   GET  cuenta.php?archivo=foto         -> la imagen de la foto de perfil
  *   GET  cuenta.php?archivo=constancia   -> el PDF de la constancia fiscal
  *   POST cuenta.php (FormData, header X-CSRF-Token) con UNO de:
  *        rfc=<RFC o vacío>  |  foto=<imagen>  |  constancia=<PDF>
  */
 require_once __DIR__ . '/includes/api.php';
+require_once __DIR__ . '/includes/validaciones.php';
 
 $sesion  = iniciar_api('cuenta');
 $usuario = $sesion['usuario'];
 
 const FOTO_MAX_MB       = 2;
 const CONSTANCIA_MAX_MB = 5;
-const REGEX_RFC         = '/^[A-ZÑ&]{3,4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$/u';
 
 $pdo = bd();
 
@@ -27,12 +27,22 @@ function leer_cuenta(PDO $pdo, string $usuario): array
     return $consulta->fetch() ?: [];
 }
 
+/** Fecha de nacimiento del usuario (si se registró con el formulario), para revisar su RFC. */
+function fecha_nacimiento(PDO $pdo, string $usuario): ?string
+{
+    $consulta = $pdo->prepare('SELECT fecha_nacimiento FROM solicitudes_registro WHERE usuario = ?');
+    $consulta->execute([$usuario]);
+    return $consulta->fetchColumn() ?: null;
+}
+
 function respuesta_cuenta(array $c): array
 {
+    global $pdo, $usuario;
     $version = isset($c['actualizado']) ? strtotime($c['actualizado']) : 0;
     return [
         'ok'         => true,
         'rfc'        => $c['rfc'] ?? null,
+        'fechaNacimiento' => fecha_nacimiento($pdo, $usuario),
         'foto'       => !empty($c['foto']) ? 'cuenta.php?archivo=foto&v=' . $version : null,
         'constancia' => !empty($c['constancia']) ? [
             'nombre' => $c['constancia_nombre'],
@@ -88,8 +98,20 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // ---------- RFC ----------
 if (isset($_POST['rfc'])) {
     $rfc = mb_strtoupper(trim((string) $_POST['rfc']));
-    if ($rfc !== '' && !preg_match(REGEX_RFC, $rfc)) {
+    if ($rfc !== '' && !rfc_valido($rfc)) {
         responder(422, ['ok' => false, 'mensaje' => 'RFC no válido: debe tener 12 caracteres (persona moral) o 13 (persona física), por ejemplo XAXX010101000.']);
+    }
+    $nacimiento = fecha_nacimiento($pdo, $usuario);
+    if ($rfc !== '' && $nacimiento && !rfc_coincide_fecha($rfc, $nacimiento)) {
+        responder(422, ['ok' => false, 'mensaje' => 'La fecha del RFC no coincide con tu fecha de nacimiento ('
+            . date('d/m/Y', strtotime($nacimiento)) . ').']);
+    }
+    if ($rfc !== '') {
+        $repetido = $pdo->prepare('SELECT 1 FROM cuentas WHERE rfc = ? AND usuario <> ?');
+        $repetido->execute([$rfc, $usuario]);
+        if ($repetido->fetchColumn()) {
+            responder(422, ['ok' => false, 'mensaje' => 'Ese RFC ya está registrado por otro usuario.']);
+        }
     }
     actualizar($pdo, $usuario, ['rfc' => $rfc !== '' ? $rfc : null]);
     responder(200, respuesta_cuenta(leer_cuenta($pdo, $usuario)));

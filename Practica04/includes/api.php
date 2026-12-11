@@ -29,6 +29,11 @@ function iniciar_api(string $apartado, bool $publico = false): array
     header('X-Content-Type-Options: nosniff');
 
     $estado = estado_sesion();
+    if ($estado === 'ok' && !cuenta_activa()) {
+        cerrar_sesion();
+        iniciar_sesion();
+        $estado = 'requerida';
+    }
     if ($estado === 'ok') {
         $rol = $_SESSION['rol'] ?? '';
         if (!puede($rol, $apartado)) {
@@ -47,6 +52,22 @@ function iniciar_api(string $apartado, bool $publico = false): array
     }
 
     return $datos;
+}
+
+/**
+ * ¿La cuenta de la sesión sigue activa? (el administrador pudo desactivarla).
+ * Si la base de datos no responde, no se cierra la sesión por eso.
+ */
+function cuenta_activa(): bool
+{
+    try {
+        $consulta = conexion()->prepare('SELECT activo FROM usuarios WHERE usuario = ?');
+        $consulta->execute([$_SESSION['usuario'] ?? '']);
+        $activo = $consulta->fetchColumn();
+        return $activo === false ? false : (bool) $activo;
+    } catch (PDOException $e) {
+        return true;
+    }
 }
 
 /** Abre la base de datos o responde 503 con un mensaje claro. */

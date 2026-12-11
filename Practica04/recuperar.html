@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>MecaGest | Recuperar contraseña</title>
+    <link rel="stylesheet" href="styless/login.css">
+    <script src="recuperar.js" defer></script>
+</head>
+<body class="login-body">
+
+<main class="login-layout">
+
+    <!-- Panel de marca (igual que el login) -->
+    <section class="login-brand" aria-hidden="true">
+        <div class="brand-content">
+            <div class="brand-logo">
+                <span class="brand-gear">⚙</span>
+                <span class="brand-name">MecaGest</span>
+            </div>
+            <h2 class="brand-title">Gestión inteligente para tu taller mecánico</h2>
+            <ul class="brand-features">
+                <li><span>📅</span> Agenda y seguimiento de citas</li>
+                <li><span>🔧</span> Control de herramientas y refacciones</li>
+                <li><span>👤</span> Registro de clientes y unidades</li>
+            </ul>
+        </div>
+        <p class="brand-foot">Acceso exclusivo para personal autorizado</p>
+    </section>
+
+    <!-- Formulario: el diseño está aquí (HTML) y la validación en recuperar.php -->
+    <section class="login-panel">
+        <div class="login-card">
+            <header class="login-header">
+                <span class="login-badge">🔑 Recuperar acceso</span>
+                <h1>Recuperar contraseña</h1>
+                <p>Confirma los datos con los que te registraste y crea una contraseña nueva.</p>
+            </header>
+
+            <!-- recuperar.js muestra aquí los avisos y errores -->
+            <div class="alert alert-error" id="errorRecuperar" role="alert" hidden></div>
+
+            <form class="login-form" id="formRecuperar" autocomplete="off" novalidate>
+                <div class="field">
+                    <label for="recUsuario">Usuario</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">👤</span>
+                        <input type="text" id="recUsuario" name="recUsuario" maxlength="20"
+                               autocomplete="username" autocapitalize="none" spellcheck="false"
+                               placeholder="Tu nombre de usuario">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="recCorreo">Correo con el que te registraste</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">✉</span>
+                        <input type="email" id="recCorreo" name="recCorreo" maxlength="150"
+                               autocomplete="email" placeholder="tucorreo@gmail.com">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="recFecha">Fecha de nacimiento</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">📅</span>
+                        <input type="date" id="recFecha" name="recFecha">
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="recPassword">Contraseña nueva</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">🔑</span>
+                        <input type="password" id="recPassword" name="recPassword" class="con-boton"
+                               maxlength="128" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+                        <button type="button" class="toggle-pass" data-ojo="recPassword"
+                                aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+                    </div>
+                    <p class="field-hint">Al menos 8 caracteres, con una mayúscula, una minúscula y un número.</p>
+                </div>
+
+                <div class="field">
+                    <label for="recConfirmar">Confirmar contraseña nueva</label>
+                    <div class="input-wrap">
+                        <span class="input-icon" aria-hidden="true">🔑</span>
+                        <input type="password" id="recConfirmar" name="recConfirmar" class="con-boton"
+                               maxlength="128" autocomplete="new-password" placeholder="Repite la contraseña">
+                        <button type="button" class="toggle-pass" data-ojo="recConfirmar"
+                                aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-login" id="btnRecuperar">
+                    <span>Cambiar contraseña</span>
+                </button>
+            </form>
+
+            <p class="signup-link">
+                ¿Ya la recordaste?
+                <a href="login.html">Volver al inicio de sesión</a>
+            </p>
+
+            <ul class="security-notes">
+                <li>Solo funciona con cuentas creadas con el formulario de registro</li>
+                <li>Bloqueo tras 5 intentos con datos incorrectos</li>
+                <li>La contraseña se guarda cifrada</li>
+            </ul>
+        </div>
+        <footer class="login-footer">© 2026 MecaGest · Taller Mecánico</footer>
+    </section>
+
+</main>
+
+</body>
+</html>

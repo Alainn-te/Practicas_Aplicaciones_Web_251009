@@ -34,6 +34,13 @@
     passwordMin: 8,         // longitud mínima de la contraseña
     edadMinima: 18,         // edad mínima para poder registrarse
     telefonoDigitos: 10,    // el número telefónico debe tener exactamente 10 dígitos
+    nombreMin: 2,           // nombre y apellidos: mínimo de letras
+    nombreMax: 40,          // nombre y apellidos: máximo de letras
+    direccionMin: 10,       // la dirección debe ser completa y llevar número
+    horaAbre: '08:00',      // horario del taller para contactar
+    horaCierra: '20:00',
+    horarioMinimo: 60,      // rango mínimo de contacto, en minutos
+    avisoSesion: 60,        // segundos antes de cerrar la sesión en que se avisa
     fotoMaxMB: 2,           // tamaño máximo de la foto de perfil
     constanciaMaxMB: 5,     // tamaño máximo de la constancia fiscal (PDF)
     qrMaxMB: 1,             // tamaño máximo de la imagen del QR de WhatsApp
@@ -54,6 +61,53 @@
   // Quita acentos y pasa a minúsculas: "Dinamométrica" -> "dinamometrica".
   const normalizar = (texto) =>
     String(texto).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+  // Correo con dominio completo: ana@gmail.com (no ana@gmail).
+  const REGEX_CORREO = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+  // RFC: 3 letras (persona moral) o 4 (persona física) + fecha AAMMDD + homoclave de 3.
+  const REGEX_RFC_GENERAL = /^[A-ZÑ&]{3,4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$/;
+  // "09:30" -> 570 minutos.
+  const minutos = (hora) => {
+    const [h, m] = String(hora).split(':').map(Number);
+    return h * 60 + m;
+  };
+
+  // Primeros 2 dígitos del código postal de cada estado de México (los mismos que usa el servidor).
+  const CP_ESTADOS = [
+    ['Ciudad de México', 1, 16], ['Aguascalientes', 20, 20], ['Baja California', 21, 22],
+    ['Baja California Sur', 23, 23], ['Campeche', 24, 24], ['Coahuila', 25, 27], ['Colima', 28, 28],
+    ['Chiapas', 29, 30], ['Chihuahua', 31, 33], ['Durango', 34, 35], ['Guanajuato', 36, 38],
+    ['Guerrero', 39, 41], ['Hidalgo', 42, 43], ['Jalisco', 44, 49], ['Estado de México', 50, 57],
+    ['Michoacán', 58, 61], ['Morelos', 62, 62], ['Nayarit', 63, 63], ['Nuevo León', 64, 67],
+    ['Oaxaca', 68, 71], ['Puebla', 72, 75], ['Querétaro', 76, 76], ['Quintana Roo', 77, 77],
+    ['San Luis Potosí', 78, 79], ['Sinaloa', 80, 82], ['Sonora', 83, 85], ['Tabasco', 86, 86],
+    ['Tamaulipas', 87, 89], ['Tlaxcala', 90, 90], ['Veracruz', 91, 96], ['Yucatán', 97, 97],
+    ['Zacatecas', 98, 99]
+  ];
+  // true / false si el CP corresponde al estado; null si el estado no está en la lista.
+  function cpCorrespondeEstado(cp, estado) {
+    let buscado = normalizar(estado);
+    if (buscado === 'mexico') buscado = 'estado de mexico';
+    const fila = CP_ESTADOS.find(([nombre]) => normalizar(nombre) === buscado);
+    if (!fila) return null;
+    const prefijo = Number(String(cp).slice(0, 2));
+    return prefijo >= fila[1] && prefijo <= fila[2];
+  }
+
+  // Los correos no llevan espacios: no se dejan escribir y se quitan si se pegan.
+  // (Se evita reescribir el valor al teclear, porque en los campos de correo el
+  // cursor saltaría al inicio.)
+  function sinEspacios(input) {
+    input.addEventListener('beforeinput', (e) => {
+      if (e.data && /\s/.test(e.data) && e.inputType !== 'insertFromPaste') e.preventDefault();
+    });
+    input.addEventListener('input', () => {
+      if (/\s/.test(input.value)) input.value = input.value.replace(/\s/g, '');
+    });
+  }
+
+  // Última vez que el servidor respondió (cada respuesta renueva la sesión).
+  let ultimoContactoServidor = Date.now();
 
   const pad2 = (n) => String(n).padStart(2, '0');
   const aFechaISO = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -124,11 +178,198 @@
     }
   };
 
-  // Mensaje al usuario con sonido (ok | error | click).
-  function avisar(mensaje, tipo) {
+  /* ---------- Alertas dentro de la página ----------
+     Sustituyen a alert() y confirm() del navegador: una ventana con el diseño
+     de MecaGest, con ícono, color y título según el tipo de mensaje.
+     Devuelven una promesa que se cumple al cerrarlas (true = Aceptar). */
+  const TIPOS_ALERTA = {
+    ok: { icono: '✔', titulo: '¡Listo!' },
+    error: { icono: '!', titulo: 'Atención' },
+    click: { icono: 'i', titulo: 'Aviso' },
+    confirmar: { icono: '?', titulo: '¿Estás seguro?' }
+  };
+
+  const Alerta = {
+    cola: Promise.resolve(), // si llegan varias, se muestran una después de otra
+    contador: 0,
+
+    abrir({ tipo = 'click', titulo, mensaje = '', aceptar = 'Aceptar', cancelar = null }) {
+      const turno = this.cola.then(() => new Promise((resolver) => {
+        const info = TIPOS_ALERTA[tipo] || TIPOS_ALERTA.click;
+        const id = ++this.contador;
+
+        const fondo = document.createElement('div');
+        fondo.className = `alerta-fondo alerta--${TIPOS_ALERTA[tipo] ? tipo : 'click'}`;
+        fondo.innerHTML = `
+          <div class="alerta" role="alertdialog" aria-modal="true"
+               aria-labelledby="alertaTitulo${id}" aria-describedby="alertaMensaje${id}">
+            <div class="alerta__marca"><span aria-hidden="true">⚙</span> MecaGest</div>
+            <div class="alerta__icono" aria-hidden="true"></div>
+            <h3 class="alerta__titulo" id="alertaTitulo${id}"></h3>
+            <p class="alerta__mensaje" id="alertaMensaje${id}"></p>
+            <div class="alerta__botones"></div>
+          </div>`;
+        // textContent: los mensajes se muestran como texto, nunca como HTML.
+        $('.alerta__icono', fondo).textContent = info.icono;
+        $('.alerta__titulo', fondo).textContent = titulo || info.titulo;
+        $('.alerta__mensaje', fondo).textContent = mensaje;
+
+        const botones = $('.alerta__botones', fondo);
+        const crearBoton = (texto, clase) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = clase;
+          b.textContent = texto;
+          botones.appendChild(b);
+          return b;
+        };
+        const botonCancelar = cancelar ? crearBoton(cancelar, 'alerta__cancelar') : null;
+        const botonAceptar = crearBoton(aceptar, 'alerta__aceptar');
+
+        let focoPrevio = null;
+        const cerrar = (valor) => {
+          document.removeEventListener('keydown', teclas, true);
+          fondo.classList.add('saliendo');
+          setTimeout(() => {
+            fondo.remove();
+            if (!document.querySelector('.alerta-fondo')) document.body.classList.remove('alerta-abierta');
+            if (focoPrevio && document.contains(focoPrevio) && typeof focoPrevio.focus === 'function') {
+              focoPrevio.focus({ preventScroll: true });
+            }
+            resolver(valor);
+          }, 170);
+        };
+
+        // Teclado: Esc cierra (en una confirmación equivale a "Cancelar")
+        // y Tab se queda dentro de la alerta.
+        function teclas(e) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            cerrar(!cancelar);
+          } else if (e.key === 'Tab') {
+            const lista = botonCancelar ? [botonCancelar, botonAceptar] : [botonAceptar];
+            const i = lista.indexOf(document.activeElement);
+            e.preventDefault();
+            lista[(i + (e.shiftKey ? lista.length - 1 : 1)) % lista.length].focus();
+          }
+        }
+
+        botonAceptar.addEventListener('click', () => cerrar(true));
+        if (botonCancelar) botonCancelar.addEventListener('click', () => cerrar(false));
+        fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(!cancelar); });
+        document.addEventListener('keydown', teclas, true);
+
+        document.body.appendChild(fondo);
+        document.body.classList.add('alerta-abierta');
+        // Se guarda dónde estaba el foco para regresarlo al cerrar.
+        setTimeout(() => {
+          focoPrevio = document.activeElement;
+          botonAceptar.focus({ preventScroll: true });
+        }, 0);
+      }));
+      this.cola = turno.catch(() => {});
+      return turno;
+    }
+  };
+
+  // Mensaje al usuario con sonido. tipo: ok | error | click. Devuelve una promesa.
+  function avisar(mensaje, tipo, titulo) {
     Sonido.tocar(tipo || 'click');
-    window.alert(mensaje);
+    return Alerta.abrir({ tipo: tipo || 'click', titulo, mensaje });
   }
+
+  // Pregunta Sí / No dentro de la página. Devuelve una promesa con true o false.
+  function confirmar(mensaje, opciones) {
+    Sonido.tocar('click');
+    return Alerta.abrir(Object.assign({ tipo: 'confirmar', mensaje, aceptar: 'Sí', cancelar: 'Cancelar' }, opciones));
+  }
+
+  /* ---------- Errores junto a cada campo ----------
+     En lugar de la burbuja del navegador (reportValidity), el mensaje se
+     escribe debajo del campo y el campo se marca en rojo. Se quita solo en
+     cuanto el dato es correcto. */
+  const ErrorCampo = {
+    activos: new Set(),
+
+    // Dónde va el mensaje: después del campo (o de su contenedor / texto).
+    lugar(el) {
+      if (el.type === 'checkbox') {
+        let nodo = el.nextSibling;
+        while (nodo && !(nodo.nodeType === 1 && nodo.tagName === 'BR')) nodo = nodo.nextSibling;
+        return nodo ? { antesDe: nodo } : { despuesDe: el };
+      }
+      return { despuesDe: el.closest('.campo-pass') || el };
+    },
+
+    mostrar(el, mensaje) {
+      const texto = mensaje || el.validationMessage;
+      if (!texto) return this.quitar(el);
+      let nota = el._notaError;
+      if (!nota) {
+        nota = document.createElement('span');
+        nota.className = 'mensaje-error';
+        nota.id = `error-${el.id || 'campo' + Math.random().toString(36).slice(2)}`;
+        nota.setAttribute('role', 'alert');
+        const donde = this.lugar(el);
+        if (donde.antesDe) donde.antesDe.parentNode.insertBefore(nota, donde.antesDe);
+        else donde.despuesDe.insertAdjacentElement('afterend', nota);
+        el._notaError = nota;
+        el.setAttribute('aria-describedby', nota.id);
+      }
+      nota.textContent = texto;
+      el.classList.add('campo-invalido');
+      el.setAttribute('aria-invalid', 'true');
+      this.activos.add(el);
+    },
+
+    quitar(el) {
+      if (el._notaError) {
+        el._notaError.remove();
+        el._notaError = null;
+        el.removeAttribute('aria-describedby');
+      }
+      el.classList.remove('campo-invalido');
+      el.removeAttribute('aria-invalid');
+      this.activos.delete(el);
+    },
+
+    // Vuelve a revisar los campos marcados (se llama al escribir o cambiar algo).
+    refrescar() {
+      this.activos.forEach((el) => {
+        if (!document.contains(el) || el.validity.valid) this.quitar(el);
+        else this.mostrar(el);
+      });
+    },
+
+    // Quita todos los mensajes dentro de un contenedor (por ejemplo, al limpiar el formulario).
+    limpiar(contenedor) {
+      this.activos.forEach((el) => { if (!contenedor || contenedor.contains(el)) this.quitar(el); });
+    },
+
+    // Marca todos los campos inválidos de los contenedores y devuelve el primero.
+    marcarInvalidos(contenedores) {
+      let primero = null;
+      contenedores.forEach((c) => {
+        Array.from(c.elements || []).forEach((el) => {
+          if (el.willValidate && !el.validity.valid) {
+            this.mostrar(el);
+            if (!primero) primero = el;
+          }
+        });
+      });
+      return primero;
+    },
+
+    // Muestra el error del campo, lo lleva a la vista y le pone el foco.
+    enfocar(el, mensaje) {
+      this.mostrar(el, mensaje);
+      if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus({ preventScroll: true });
+    }
+  };
+  // Fase de burbujeo en document: corre después de las validaciones de cada campo.
+  document.addEventListener('input', () => ErrorCampo.refrescar());
+  document.addEventListener('change', () => ErrorCampo.refrescar());
 
   /* ---------- Comunicación con los archivos PHP (base de datos) ----------
      Todas las peticiones llevan la cookie de sesión y el token CSRF.
@@ -161,6 +402,7 @@
       if (!respuesta.ok || datos.ok === false) {
         throw new ErrorApi(datos.mensaje || 'Ocurrió un error en el servidor. Inténtalo de nuevo.', respuesta.status, datos);
       }
+      ultimoContactoServidor = Date.now();
       return datos;
     },
     obtener(url) {
@@ -176,8 +418,10 @@
 
   // Muestra el error de una petición (si la sesión terminó no hace falta: ya se fue al login).
   function avisarError(error) {
-    if (error && error.estado === 401) return;
-    avisar(error && error.message ? error.message : 'Ocurrió un error inesperado.', 'error');
+    if (error && error.estado === 401) return Promise.resolve(true);
+    const TITULOS = { 0: 'Sin conexión con el servidor', 403: 'Acción no permitida', 503: 'Base de datos no disponible' };
+    const titulo = (error && TITULOS[error.estado]) || 'No se pudo completar la acción';
+    return avisar(error && error.message ? error.message : 'Ocurrió un error inesperado.', 'error', titulo);
   }
 
   // Al cargar la página, si varios apartados fallan (p. ej. MySQL apagado) solo se avisa una vez.
@@ -257,15 +501,29 @@
     const ciudad = campo('ciudad');
     const cp = campo('codigoPostal');
     const terminos = $('input[type="checkbox"][value="validado"]', form);
+    // Datos de facturación (opcionales)
+    const chkFact = campo('chkFacturacion');
+    const fsFact = campo('facturacion');
+    const fact = {
+      rfc: campo('factRfc'),
+      razon: campo('factRazonSocial'),
+      regimen: campo('factRegimen'),
+      uso: campo('factUsoCfdi'),
+      cp: campo('factCodigoPostal'),
+      correo: campo('factCorreo')
+    };
+    const hayFactura = !!(chkFact && fsFact && Object.values(fact).every(Boolean));
     const botonEnviar = $('input[type="submit"]', form);
 
     // setCustomValidity: mensaje vacío = campo válido. El navegador muestra
     // el mensaje con su burbuja nativa.
     const marcar = (el, mensaje) => el.setCustomValidity(mensaje || '');
+    form.noValidate = true; // los errores se muestran en la página, no en burbujas del navegador
 
     /* ---------- Pasos del formulario ----------
        Cada <fieldset> es un paso con su botón "Siguiente" (.btn-siguiente). */
-    const fieldsets = $$('fieldset', form);
+    // La tarjeta de facturación es opcional: no cuenta como paso.
+    const fieldsets = $$('fieldset', form).filter((fs) => !fs.classList.contains('facturacion'));
     const botonesSiguiente = fieldsets.map((fs) => $('.btn-siguiente', fs));
     let paso = 0;          // índice del paso activo
     let terminado = false; // true cuando el último paso se validó
@@ -351,7 +609,7 @@
       qrError = mensaje;
       mostrarAyudaQr(mensaje, true);
       validarWhatsapp();
-      avisar(mensaje, 'error');
+      avisar(mensaje, 'error', 'Imagen del QR no válida');
     }
 
     if (hayWhatsapp) {
@@ -433,9 +691,18 @@
 
     /* ---------- Nombre, apellidos, país, estado y ciudad ---------- */
     const REGEX_TEXTO = /^\p{L}+(?:[ '’.-]\p{L}+)*$/u;
+    const camposNombre = [nombre, apPaterno, apMaterno].filter(Boolean);
+    camposNombre.forEach((el) => { el.maxLength = CONFIG.nombreMax; });
     function validarTexto(el, etiqueta) {
       const valor = el.value.trim();
-      marcar(el, valor && !REGEX_TEXTO.test(valor) ? `${etiqueta} solo puede contener letras y espacios.` : '');
+      let mensaje = '';
+      if (valor && !REGEX_TEXTO.test(valor)) {
+        mensaje = `${etiqueta} solo puede contener letras y espacios.`;
+      } else if (valor && camposNombre.includes(el)
+        && (valor.length < CONFIG.nombreMin || valor.length > CONFIG.nombreMax)) {
+        mensaje = `${etiqueta} debe tener entre ${CONFIG.nombreMin} y ${CONFIG.nombreMax} letras.`;
+      }
+      marcar(el, mensaje);
     }
     const camposTexto = [
       [nombre, 'El nombre'],
@@ -507,9 +774,50 @@
     fechaNac.addEventListener('input', actualizarEdad);
     fechaNac.addEventListener('change', actualizarEdad);
 
-    /* ---------- Correo ---------- */
+    /* ---------- Correo: dominio completo, sin espacios y único ---------- */
+    email.maxLength = 150;
+    let correoRevisado = { valor: '', ocupado: false };
+    let esperaCorreo = null;
+
+    function validarCorreo() {
+      const valor = email.value.trim().toLowerCase();
+      let mensaje = '';
+      if (valor) {
+        if (!REGEX_CORREO.test(valor)) {
+          mensaje = 'Escribe un correo válido con dominio completo, por ejemplo ana@gmail.com.';
+        } else if (correoRevisado.ocupado && correoRevisado.valor === valor) {
+          mensaje = 'Ese correo ya está registrado. Usa otro o recupera tu contraseña.';
+        }
+      }
+      marcar(email, mensaje);
+    }
+
+    // Pregunta a registro.php si el correo ya está registrado.
+    async function comprobarCorreo() {
+      clearTimeout(esperaCorreo);
+      const valor = email.value.trim().toLowerCase();
+      if (!REGEX_CORREO.test(valor) || correoRevisado.valor === valor) return;
+      try {
+        const r = await Api.obtener('registro.php?email=' + encodeURIComponent(valor));
+        correoRevisado = { valor, ocupado: !r.disponible };
+      } catch (e) {
+        return;
+      }
+      validarCorreo();
+      actualizarProgreso();
+      ErrorCampo.refrescar();
+    }
+
+    sinEspacios(email);
+    email.addEventListener('input', () => {
+      validarCorreo();
+      clearTimeout(esperaCorreo);
+      esperaCorreo = setTimeout(comprobarCorreo, 500);
+    });
     email.addEventListener('blur', () => {
       email.value = email.value.trim().toLowerCase();
+      validarCorreo();
+      comprobarCorreo();
     });
 
     /* ---------- Teléfono: exactamente 10 dígitos (solo números) ---------- */
@@ -524,14 +832,22 @@
     });
 
     /* ---------- Horario de contacto ---------- */
+    [horaIni, horaFin].forEach((h) => { h.min = CONFIG.horaAbre; h.max = CONFIG.horaCierra; });
     function validarHorario() {
-      let mensaje = '';
+      const fueraDeHorario = (h) => h && (h < CONFIG.horaAbre || h > CONFIG.horaCierra);
+      const textoHorario = `Elige una hora entre ${CONFIG.horaAbre} y ${CONFIG.horaCierra} (horario del taller).`;
+      let mensajeIni = fueraDeHorario(horaIni.value) ? textoHorario : '';
+      let mensajeFin = '';
       if ((horaIni.value && !horaFin.value) || (!horaIni.value && horaFin.value)) {
-        mensaje = 'Indica la hora de inicio y la hora de fin.';
-      } else if (horaIni.value && horaFin.value && horaFin.value <= horaIni.value) {
-        mensaje = 'La hora final debe ser posterior a la inicial.';
+        mensajeFin = 'Indica la hora de inicio y la hora de fin.';
+      } else if (fueraDeHorario(horaFin.value)) {
+        mensajeFin = textoHorario;
+      } else if (horaIni.value && horaFin.value && !mensajeIni
+        && minutos(horaFin.value) - minutos(horaIni.value) < CONFIG.horarioMinimo) {
+        mensajeFin = 'La hora final debe ser al menos 1 hora después de la inicial.';
       }
-      marcar(horaFin, mensaje);
+      marcar(horaIni, mensajeIni);
+      marcar(horaFin, mensajeFin);
     }
     horaIni.addEventListener('input', validarHorario);
     horaFin.addEventListener('input', validarHorario);
@@ -577,6 +893,7 @@
 
     usuario.addEventListener('input', () => {
       validarUsuario();
+      if (pass.value) validarPassword();
       clearTimeout(esperaUsuario);
       esperaUsuario = setTimeout(comprobarUsuario, 400);
     });
@@ -590,17 +907,49 @@
     function validarConfirmacion() {
       marcar(pass2, pass2.value && pass2.value !== pass.value ? 'Las contraseñas no coinciden.' : '');
     }
+    // Medidor de seguridad debajo de la contraseña.
+    const medidor = document.createElement('div');
+    medidor.className = 'fuerza-pass';
+    medidor.setAttribute('aria-live', 'polite');
+    medidor.innerHTML = '<span class="fuerza-pass__barra"><span class="fuerza-pass__relleno"></span></span>'
+      + '<span class="fuerza-pass__texto"></span>';
+    (pass.closest('.campo-pass') || pass).insertAdjacentElement('afterend', medidor);
+
+    const NIVELES = ['Muy débil', 'Muy débil', 'Débil', 'Regular', 'Buena', 'Fuerte'];
+    function actualizarMedidor() {
+      const v = pass.value;
+      const puntos = [v.length >= CONFIG.passwordMin, v.length >= 12, /[a-z]/.test(v) && /[A-Z]/.test(v),
+        /\d/.test(v), /[^A-Za-z0-9]/.test(v)].filter(Boolean).length;
+      medidor.dataset.nivel = String(puntos);
+      $('.fuerza-pass__relleno', medidor).style.width = `${v ? Math.max(puntos, 1) * 20 : 0}%`;
+      const consejo = !v ? 'Usa mayúsculas, minúsculas, números y algún símbolo.'
+        : v.length < 12 ? 'Más de 12 caracteres la hace más segura.'
+          : !/[^A-Za-z0-9]/.test(v) ? 'Agrega un símbolo como ! # $ para hacerla más fuerte.' : '¡Excelente!';
+      const texto = $('.fuerza-pass__texto', medidor);
+      texto.textContent = '';
+      if (v) {
+        const nivel = document.createElement('strong');
+        nivel.textContent = `Seguridad: ${NIVELES[puntos]}`;
+        texto.append(nivel, ' · ');
+      }
+      texto.append(consejo);
+    }
+
     function validarPassword() {
       const valor = pass.value;
+      const nombreUsuario = usuario.value.trim().toLowerCase();
       let mensaje = '';
       if (valor) {
         if (valor.length < CONFIG.passwordMin) {
           mensaje = `La contraseña debe tener al menos ${CONFIG.passwordMin} caracteres.`;
-        } else if (!/[A-Za-z]/.test(valor) || !/\d/.test(valor)) {
-          mensaje = 'La contraseña debe combinar letras y números.';
+        } else if (!/[a-z]/.test(valor) || !/[A-Z]/.test(valor) || !/\d/.test(valor)) {
+          mensaje = 'La contraseña debe tener al menos una minúscula, una mayúscula y un número.';
+        } else if (nombreUsuario && valor.toLowerCase().includes(nombreUsuario)) {
+          mensaje = 'La contraseña no puede contener tu nombre de usuario.';
         }
       }
       marcar(pass, mensaje);
+      actualizarMedidor();
       validarConfirmacion();
     }
     pass.addEventListener('input', validarPassword);
@@ -632,7 +981,14 @@
 
     /* ---------- Código postal: 5 dígitos ---------- */
     function validarCP() {
-      marcar(cp, cp.value && !/^\d{5}$/.test(cp.value) ? 'El código postal debe tener 5 dígitos.' : '');
+      let mensaje = '';
+      if (cp.value && !/^\d{5}$/.test(cp.value)) {
+        mensaje = 'El código postal debe tener 5 dígitos.';
+      } else if (cp.value && normalizar(pais.value) === 'mexico'
+        && cpCorrespondeEstado(cp.value, estado.value) === false) {
+        mensaje = `El código postal no corresponde al estado de ${estado.value.trim()}.`;
+      }
+      marcar(cp, mensaje);
     }
     cp.addEventListener('input', () => {
       cp.value = cp.value.replace(/\D/g, '').slice(0, 5);
@@ -748,6 +1104,97 @@
       actualizarSugerencias();
     }
 
+    // El CP se vuelve a revisar al cambiar el estado o el país (y después del autollenado).
+    [cp, estado, pais].forEach((el) => {
+      el.addEventListener('input', validarCP);
+      el.addEventListener('blur', validarCP);
+    });
+
+    /* ---------- Dirección: completa y con número ---------- */
+    direccion.maxLength = 255;
+    function validarDireccion() {
+      const valor = direccion.value.trim();
+      let mensaje = '';
+      if (valor && valor.length < CONFIG.direccionMin) {
+        mensaje = `Escribe la dirección completa (mínimo ${CONFIG.direccionMin} caracteres).`;
+      } else if (valor && !/\d/.test(valor)) {
+        mensaje = 'La dirección debe incluir el número de la casa o edificio.';
+      }
+      marcar(direccion, mensaje);
+    }
+    direccion.addEventListener('input', validarDireccion);
+
+    /* ---------- Título de cortesía y género deben concordar ---------- */
+    const TITULOS_MASCULINOS = ['Sr.'];
+    const TITULOS_FEMENINOS = ['Sra.', 'Stra.'];
+    function validarTituloGenero() {
+      const t = titulo.value;
+      const g = genero.value;
+      const noConcuerda = (g === 'M' && TITULOS_FEMENINOS.includes(t)) || (g === 'F' && TITULOS_MASCULINOS.includes(t));
+      marcar(titulo, noConcuerda
+        ? `El título «${t}» no concuerda con el género ${genero.options[genero.selectedIndex].text}.` : '');
+    }
+    titulo.addEventListener('change', validarTituloGenero);
+    genero.addEventListener('change', validarTituloGenero);
+
+    /* ---------- Datos de facturación (opcionales) ----------
+       Solo se piden si se marca la casilla; si no, no son necesarios. */
+    function facturacionActiva() {
+      return hayFactura && chkFact.checked;
+    }
+    function sincronizarFacturacion() {
+      if (!hayFactura) return;
+      const activa = facturacionActiva();
+      fsFact.hidden = !activa;
+      fsFact.disabled = !activa || !terminado;
+      if (!activa) {
+        Object.values(fact).forEach((el) => marcar(el, ''));
+        ErrorCampo.limpiar(fsFact);
+      }
+    }
+    function validarFacturacion() {
+      if (!facturacionActiva()) return;
+      const rfcValor = fact.rfc.value.trim();
+      const razon = fact.razon.value.trim();
+      const correoValor = fact.correo.value.trim().toLowerCase();
+      marcar(fact.rfc, !rfcValor ? 'Escribe el RFC para la factura.'
+        : !REGEX_RFC_GENERAL.test(rfcValor) ? 'RFC no válido: 12 caracteres (persona moral) o 13 (persona física).' : '');
+      marcar(fact.razon, razon.length < 3 || razon.length > 120 || !/^[\p{L}\d][\p{L}\d .,&'-]*$/u.test(razon)
+        ? 'Escribe el nombre o razón social (de 3 a 120 caracteres).' : '');
+      marcar(fact.regimen, fact.regimen.value ? '' : 'Elige el régimen fiscal.');
+      marcar(fact.uso, fact.uso.value ? '' : 'Elige el uso del CFDI.');
+      marcar(fact.cp, /^\d{5}$/.test(fact.cp.value) ? '' : 'El código postal fiscal debe tener 5 dígitos.');
+      marcar(fact.correo, REGEX_CORREO.test(correoValor) ? '' : 'Escribe un correo válido para recibir tus facturas.');
+    }
+    if (hayFactura) {
+      chkFact.addEventListener('change', () => {
+        if (chkFact.checked) {
+          // Se proponen los datos ya capturados para no escribirlos dos veces.
+          if (!fact.razon.value.trim()) {
+            fact.razon.value = [nombre.value, apPaterno.value, apMaterno.value].map((t) => t.trim()).filter(Boolean).join(' ');
+          }
+          if (!fact.cp.value) fact.cp.value = cp.value;
+          if (!fact.correo.value) fact.correo.value = email.value.trim().toLowerCase();
+        }
+        sincronizarFacturacion();
+        validarFacturacion();
+        if (chkFact.checked) {
+          if (typeof fsFact.scrollIntoView === 'function') fsFact.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          fact.rfc.focus({ preventScroll: true });
+        }
+        Sonido.tocar('click');
+      });
+      fact.rfc.addEventListener('input', () => {
+        fact.rfc.value = fact.rfc.value.toUpperCase().replace(/[^A-ZÑ&0-9]/g, '');
+      });
+      fact.cp.addEventListener('input', () => {
+        fact.cp.value = fact.cp.value.replace(/\D/g, '').slice(0, 5);
+      });
+      sinEspacios(fact.correo);
+      fsFact.addEventListener('input', validarFacturacion);
+      fsFact.addEventListener('change', validarFacturacion);
+    }
+
     /* ---------- Términos y condiciones ---------- */
     function validarTerminos() {
       if (terminos) {
@@ -789,11 +1236,15 @@
       obligatorios.forEach(([el]) => marcar(el, ''));
       camposTexto.forEach(([el, etiqueta]) => validarTexto(el, etiqueta));
       actualizarEdad();
+      validarTituloGenero();
+      validarCorreo();
       validarTelefono();
       validarHorario();
       validarUsuario();
       validarPassword();
+      validarDireccion();
       validarCP();
+      validarFacturacion();
       validarTerminos();
       redesUrl.forEach(validarRed);
       validarWhatsapp();
@@ -871,8 +1322,10 @@
         const el = id === 'terminos' ? terminos : campo(id);
         if (!el) return;
         marcar(el, errores[id]);
+        ErrorCampo.mostrar(el, errores[id]);
         erroresServidor.add(el);
         if (id === 'usuario') usuarioRevisado = { valor: usuario.value.trim().toLowerCase(), ocupado: true };
+        if (id === 'email') correoRevisado = { valor: email.value.trim().toLowerCase(), ocupado: true };
         if (!primero) primero = el;
       });
       Sonido.tocar('error');
@@ -885,7 +1338,8 @@
         terminado = false;
       }
       aplicarPaso();
-      primero.reportValidity();
+      avisar('Algunos datos no son válidos. Revisa los campos marcados en rojo.', 'error', 'No se pudo registrar')
+        .then(() => ErrorCampo.enfocar(primero, errores[primero.id] || errores.terminos));
     }
 
     /* ---------- Asistente por pasos ---------- */
@@ -898,25 +1352,26 @@
       // Términos y envío solo se habilitan al completar el último paso.
       if (terminos) terminos.disabled = !terminado;
       if (botonEnviar) botonEnviar.disabled = !terminado;
+      // La facturación (opcional) también se habilita al completar el último paso.
+      if (hayFactura) chkFact.disabled = !terminado;
+      sincronizarFacturacion();
       actualizarProgreso();
     }
 
-    const primerInvalido = (contenedor) =>
-      Array.from(contenedor.elements).find((el) => el.willValidate && !el.validity.valid);
-
     const indiceAcceso = fieldsets.findIndex((fs) => fs.contains(usuario));
+    const indiceContacto = fieldsets.findIndex((fs) => fs.contains(email));
     let avanzando = false; // evita dobles clics mientras se consulta al servidor
 
     async function irAlSiguiente(i) {
       if (avanzando) return;
-      // Al salir del paso "Datos de Acceso" se confirma con el servidor que el usuario esté libre.
-      if (indiceAcceso !== -1 && i >= indiceAcceso) {
-        avanzando = true;
-        try {
-          await comprobarUsuario();
-        } finally {
-          avanzando = false;
-        }
+      // Al salir de "Datos de Contacto" y de "Datos de Acceso" se confirma con el
+      // servidor que el correo y el usuario no estén registrados.
+      avanzando = true;
+      try {
+        if (indiceContacto !== -1 && i >= indiceContacto) await comprobarCorreo();
+        if (indiceAcceso !== -1 && i >= indiceAcceso) await comprobarUsuario();
+      } finally {
+        avanzando = false;
       }
 
       ejecutarValidaciones();
@@ -924,21 +1379,19 @@
 
       // Menor de edad: no se puede avanzar a ningún otro paso.
       if (esMenorDeEdad()) {
-        Sonido.tocar('error');
-        window.alert(`No puedes continuar con el registro: debes ser mayor de edad (${CONFIG.edadMinima} años o más).`);
-        fechaNac.focus();
-        if (typeof fechaNac.scrollIntoView === 'function') {
-          fechaNac.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
+        ErrorCampo.mostrar(fechaNac);
+        await avisar(`No puedes continuar con el registro: debes ser mayor de edad (${CONFIG.edadMinima} años o más).`,
+          'error', 'Registro no permitido');
+        ErrorCampo.enfocar(fechaNac);
         return;
       }
 
       // Revisa este paso y los anteriores (por si se modificó un paso ya completado).
-      let invalido = null;
-      for (let j = 0; j <= i && !invalido; j++) invalido = primerInvalido(fieldsets[j]);
+      // Cada error se escribe debajo de su campo.
+      const invalido = ErrorCampo.marcarInvalidos(fieldsets.slice(0, i + 1));
       if (invalido) {
         Sonido.tocar('error');
-        invalido.reportValidity();
+        ErrorCampo.enfocar(invalido);
         return;
       }
 
@@ -1002,6 +1455,10 @@
         if (chkWa.checked && qrInput.files[0]) datos.append(qrInput.id, qrInput.files[0]);
       }
       datos.append('terminos', terminos && terminos.checked ? '1' : '0');
+      if (hayFactura) {
+        datos.append(chkFact.id, chkFact.checked ? '1' : '0');
+        if (chkFact.checked) Object.values(fact).forEach((el) => datos.append(el.id, el.value.trim()));
+      }
       return datos;
     }
 
@@ -1009,9 +1466,10 @@
       e.preventDefault(); // se envía con fetch, sin recargar la página
       if (!terminado || enviando) return;
       ejecutarValidaciones();
-      if (!form.checkValidity()) {
+      const invalidoAlEnviar = ErrorCampo.marcarInvalidos([form]);
+      if (invalidoAlEnviar) {
         Sonido.tocar('error');
-        form.reportValidity();
+        ErrorCampo.enfocar(invalidoAlEnviar);
         return;
       }
 
@@ -1028,13 +1486,14 @@
 
         if (modoPublico) {
           // Cuenta creada desde el login: se regresa al login con el usuario ya escrito.
-          avisar(`¡Cuenta creada! Bienvenido, ${nombre.value.trim()}. Ya puedes iniciar sesión con tu usuario «${nuevoUsuario}».`, 'ok');
           try { sessionStorage.setItem('mecagest_usuario', nuevoUsuario); } catch (err) { /* sin storage */ }
+          await avisar(`Bienvenido, ${nombre.value.trim()}. Ya puedes iniciar sesión con tu usuario «${nuevoUsuario}».`,
+            'ok', '¡Cuenta creada!');
           window.location.replace('login.html?motivo=registrado');
           return;
         }
 
-        avisar(`¡Usuario registrado! ${nombre.value.trim()} ya puede iniciar sesión con el usuario «${nuevoUsuario}».`, 'ok');
+        avisar(`${nombre.value.trim()} ya puede iniciar sesión con el usuario «${nuevoUsuario}».`, 'ok', '¡Usuario registrado!');
         reinicioInterno = true;
         form.reset();
         reinicioInterno = false;
@@ -1053,15 +1512,26 @@
 
     /* ---------- Limpiar formulario (con confirmación) ---------- */
     form.addEventListener('reset', (e) => {
-      if (!reinicioInterno && !window.confirm('¿Deseas limpiar todos los campos del formulario?')) {
+      if (!reinicioInterno) {
+        // Se detiene el borrado hasta que la persona confirme en la alerta.
         e.preventDefault();
+        confirmar('Se borrarán todos los datos que escribiste y volverás al primer paso.', {
+          titulo: '¿Limpiar el formulario?', aceptar: 'Sí, limpiar'
+        }).then((ok) => {
+          if (!ok) return;
+          reinicioInterno = true;
+          form.reset();
+          reinicioInterno = false;
+        });
         return;
       }
       // Espera a que el navegador vacíe los campos y regresa al primer paso.
+      ErrorCampo.limpiar(form);
       setTimeout(() => {
         paso = 0;
         terminado = false;
         usuarioRevisado = { valor: '', ocupado: false };
+        correoRevisado = { valor: '', ocupado: false };
         erroresServidor.clear();
         ocultarContrasenas();
         sincronizarRedes();
@@ -1297,18 +1767,77 @@
       celdaTotal.textContent = total;
     }
 
+    // Columna "Acción" en la tabla (para eliminar un pedido equivocado).
+    const tabla = $('table', panel);
+    const filaTitulo = $('thead tr:first-child th[colspan]', tabla);
+    if (filaTitulo) filaTitulo.colSpan = 6;
+    const filaEncabezados = $('thead tr:last-child', tabla);
+    if (filaEncabezados && filaEncabezados.cells.length === 5) {
+      const th = document.createElement('th');
+      th.textContent = 'Acción';
+      filaEncabezados.appendChild(th);
+    }
+    const filaTotal = $('tfoot tr', tabla);
+    if (filaTotal && filaTotal.cells.length === 3) filaTotal.insertCell().textContent = '-';
+
+    // Existencias disponibles de la pieza elegida.
+    cantidad.max = 10;
+    const disponibleTexto = document.createElement('small');
+    disponibleTexto.className = 'disponible-inventario';
+    disponibleTexto.setAttribute('aria-live', 'polite');
+    boton.insertAdjacentElement('afterend', disponibleTexto);
+    let inventario = {};
+
+    function mostrarDisponible() {
+      const opcion = select.selectedOptions[0];
+      const info = opcion ? inventario[opcion.value] : null;
+      disponibleTexto.textContent = '';
+      disponibleTexto.classList.remove('agotado');
+      if (!info) return;
+      const numero = document.createElement('strong');
+      numero.textContent = info.disponible;
+      disponibleTexto.append('Disponibles en inventario: ', numero, ` de ${info.existencia}`);
+      disponibleTexto.classList.toggle('agotado', info.disponible === 0);
+      cantidad.max = Math.max(1, Math.min(10, info.disponible));
+    }
+    select.addEventListener('change', mostrarDisponible);
+    [chkHerramienta, chkRefaccion].forEach((c) => c.addEventListener('change', mostrarDisponible));
+
     // Dibuja la orden de servicio que devuelve herramientas.php
     // (mismo formato de la tabla: Pieza/Piezas, Juego/Juegos).
-    function pintarOrden(orden) {
+    function pintarOrden(r) {
       tbody.replaceChildren();
-      orden.forEach((item) => {
+      r.orden.forEach((item) => {
         const fila = tbody.insertRow();
         const unidad = item.cantidad === 1 ? item.unidad : item.unidad + 's';
         ['', item.pieza, item.categoria, item.cantidad, unidad].forEach((texto) => {
           fila.insertCell().textContent = texto; // textContent: nunca se interpreta como HTML
         });
+        const eliminar = document.createElement('button');
+        eliminar.type = 'button';
+        eliminar.className = 'btn-tabla peligro';
+        eliminar.textContent = 'Eliminar';
+        eliminar.setAttribute('aria-label', `Eliminar ${item.pieza} de la orden`);
+        eliminar.addEventListener('click', () => eliminarPieza(item));
+        fila.insertCell().appendChild(eliminar);
       });
       renumerarYTotalizar();
+      if (r.inventario) inventario = r.inventario;
+      mostrarDisponible();
+    }
+
+    async function eliminarPieza(item) {
+      const ok = await confirmar(`Se quitará «${item.pieza}» (${item.cantidad}) de la orden de servicio.`, {
+        titulo: '¿Eliminar de la orden?', aceptar: 'Sí, eliminar'
+      });
+      if (!ok) return;
+      try {
+        const r = await Api.enviarJSON('herramientas.php', { accion: 'eliminar', pieza: item.clave });
+        pintarOrden(r);
+        avisar(r.mensaje, 'ok', 'Pedido eliminado');
+      } catch (error) {
+        avisarError(error);
+      }
     }
 
     let enviando = false;
@@ -1316,20 +1845,27 @@
       if (enviando) return;
       const opcion = select.selectedOptions[0];
       const unidades = Number(cantidad.value);
+      const info = opcion ? inventario[opcion.value] : null;
 
-      if (!opcion) return avisar('Elige una pieza de la lista.', 'error');
+      if (!opcion) return avisar('Elige una pieza de la lista.', 'error', 'Falta la pieza');
       if (!cantidad.value || !Number.isInteger(unidades) || unidades < 1 || unidades > 10) {
         cantidad.focus();
-        return avisar('Escribe una cantidad entera entre 1 y 10.', 'error');
+        return avisar('Escribe una cantidad entera entre 1 y 10.', 'error', 'Cantidad no válida');
+      }
+      if (info && unidades > info.disponible) {
+        cantidad.focus();
+        return avisar(info.disponible > 0
+          ? `Solo quedan ${info.disponible} en el inventario de «${opcion.textContent.trim()}».`
+          : `Ya no hay existencias de «${opcion.textContent.trim()}» en el inventario.`, 'error', 'Sin existencias suficientes');
       }
 
       enviando = true;
       boton.disabled = true;
       try {
         const r = await Api.enviarJSON('herramientas.php', { pieza: opcion.value, cantidad: unidades });
-        pintarOrden(r.orden);
+        pintarOrden(r);
         cantidad.value = '';
-        avisar(r.mensaje, 'ok');
+        avisar(r.mensaje, 'ok', 'Herramienta solicitada');
       } catch (error) {
         avisarError(error);
       } finally {
@@ -1349,11 +1885,11 @@
       }
     });
 
-    // Estado inicial: la orden de servicio guardada en la base de datos.
+    // Estado inicial: la orden de servicio y el inventario guardados en la base de datos.
     renumerarYTotalizar();
     filtrarPiezas();
     Api.obtener('herramientas.php')
-      .then((r) => pintarOrden(r.orden))
+      .then(pintarOrden)
       .catch(avisarErrorDeCarga);
   }
 
@@ -1378,11 +1914,13 @@
 
     const TEXTO_CONSTANCIA = constancia.title;
     let rfcGuardado = '';
+    let fechaNacimiento = null; // de su registro (si se registró con el formulario)
 
     // Muestra en la página lo que devuelve cuenta.php.
     function mostrarCuenta(datos) {
       if (datos.foto) fotoImagen.src = datos.foto;
       rfcGuardado = datos.rfc || '';
+      fechaNacimiento = datos.fechaNacimiento || null;
       if (document.activeElement !== rfc) {
         rfc.value = rfcGuardado;
         validarRfc();
@@ -1415,16 +1953,16 @@
 
       if (!archivo.type.startsWith('image/')) {
         fotoInput.value = '';
-        return avisar('La foto de perfil debe ser una imagen (JPG, PNG, GIF, WEBP…).', 'error');
+        return avisar('La foto de perfil debe ser una imagen (JPG, PNG, GIF, WEBP…).', 'error', 'Archivo no válido');
       }
       if (archivo.size > CONFIG.fotoMaxMB * 1048576) {
         fotoInput.value = '';
-        return avisar(`La foto no debe pesar más de ${CONFIG.fotoMaxMB} MB.`, 'error');
+        return avisar(`La foto no debe pesar más de ${CONFIG.fotoMaxMB} MB.`, 'error', 'Imagen muy pesada');
       }
 
       fotoInput.disabled = true;
       enviar('foto', archivo)
-        .then(() => avisar('Foto de perfil actualizada.', 'ok'))
+        .then(() => avisar('Tu foto de perfil se guardó correctamente.', 'ok', 'Foto actualizada'))
         .catch(avisarError)
         .finally(() => {
           fotoInput.value = '';
@@ -1437,9 +1975,17 @@
     const REGEX_RFC = /^[A-ZÑ&]{3,4}\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$/;
     function validarRfc() {
       const valor = rfc.value;
-      rfc.setCustomValidity(valor && !REGEX_RFC.test(valor)
-        ? 'RFC no válido: debe tener 12 caracteres (persona moral) o 13 (persona física), por ejemplo XAXX010101000.'
-        : '');
+      let mensaje = '';
+      if (valor && !REGEX_RFC.test(valor)) {
+        mensaje = 'RFC no válido: debe tener 12 caracteres (persona moral) o 13 (persona física), por ejemplo XAXX010101000.';
+      } else if (valor.length === 13 && fechaNacimiento) {
+        // Persona física: la fecha del RFC (AAMMDD) debe ser la de nacimiento.
+        const [a, m, d] = fechaNacimiento.split('-');
+        if (valor.slice(4, 10) !== a.slice(2) + m + d) {
+          mensaje = `La fecha del RFC no coincide con tu fecha de nacimiento (${d}/${m}/${a}).`;
+        }
+      }
+      rfc.setCustomValidity(mensaje);
       return rfc.validity.valid;
     }
     rfc.addEventListener('input', () => {
@@ -1451,13 +1997,22 @@
     rfc.addEventListener('change', () => {
       if (!validarRfc()) {
         Sonido.tocar('error');
-        rfc.reportValidity();
+        ErrorCampo.enfocar(rfc);
         return;
       }
       if (rfc.value === rfcGuardado) return;
       enviar('rfc', rfc.value)
         .then(() => Sonido.tocar('ok'))
-        .catch(avisarError);
+        .catch((error) => {
+          // Los errores del RFC (repetido, fecha) se muestran debajo del campo.
+          if (error.estado === 422) {
+            Sonido.tocar('error');
+            rfc.setCustomValidity(error.message);
+            ErrorCampo.enfocar(rfc, error.message);
+          } else {
+            avisarError(error);
+          }
+        });
     });
 
     /* ---------- Constancia de situación fiscal (PDF) ---------- */
@@ -1468,16 +2023,16 @@
       const esPdf = archivo.type === 'application/pdf' || /\.pdf$/i.test(archivo.name);
       if (!esPdf) {
         constancia.value = '';
-        return avisar('La constancia de situación fiscal debe ser un archivo PDF.', 'error');
+        return avisar('La constancia de situación fiscal debe ser un archivo PDF.', 'error', 'Archivo no válido');
       }
       if (archivo.size > CONFIG.constanciaMaxMB * 1048576) {
         constancia.value = '';
-        return avisar(`El PDF no debe pesar más de ${CONFIG.constanciaMaxMB} MB.`, 'error');
+        return avisar(`El PDF no debe pesar más de ${CONFIG.constanciaMaxMB} MB.`, 'error', 'PDF muy pesado');
       }
 
       constancia.disabled = true;
       enviar('constancia', archivo)
-        .then(() => avisar(`Constancia guardada: ${archivo.name}`, 'ok'))
+        .then(() => avisar(`Se guardó el archivo «${archivo.name}».`, 'ok', 'Constancia guardada'))
         .catch((error) => {
           constancia.value = '';
           avisarError(error);
@@ -1544,7 +2099,7 @@
     });
     fuente.addEventListener('change', () => {
       if (contrasteConBlanco(fuente.value) < FUENTE_LEGIBLE) {
-        avisar('Ese color de fuente casi no se distingue sobre las tarjetas blancas. Elige uno más oscuro.', 'error');
+        avisar('Ese color de fuente casi no se distingue sobre las tarjetas blancas. Elige uno más oscuro.', 'error', 'Color poco legible');
         fuente.value = estado.fontColor || (REGEX_HEX.test(colorTextoOriginal) ? colorTextoOriginal : '#000000');
         return;
       }
@@ -1603,6 +2158,195 @@
   }
 
   /* ===================================================================
+     7b. USUARIOS  (#usuarios) – solo administrador
+     Lista de usuarios registrados con búsqueda, filtro por perfil y
+     botón para activar o desactivar cada cuenta (usuarios.php).
+     =================================================================== */
+  function iniciarUsuarios() {
+    const panel = $('#usuarios');
+    const tbody = $('#tablaUsuarios tbody');
+    const buscar = $('#buscarUsuario');
+    const filtro = $('#filtroPerfil');
+    const resumen = $('#resumenUsuarios');
+    if (!panel || !tbody || !buscar || !filtro || !resumen) return;
+
+    let usuarios = [];
+
+    function pintar() {
+      const texto = normalizar(buscar.value);
+      const perfil = filtro.value;
+      const visibles = usuarios.filter((u) =>
+        (!perfil || u.rol === perfil)
+        && (!texto || [u.usuario, u.nombre, u.email || ''].some((v) => normalizar(v).includes(texto))));
+
+      tbody.replaceChildren();
+      visibles.forEach((u, i) => {
+        const fila = tbody.insertRow();
+        if (!u.activo) fila.className = 'fila-inactiva';
+        [i + 1, u.usuario, u.nombre, u.perfil, u.email || '—', u.creado].forEach((t) => {
+          fila.insertCell().textContent = t;
+        });
+        if (u.esYo) {
+          const yo = document.createElement('span');
+          yo.className = 'etiqueta-yo';
+          yo.textContent = 'Tú';
+          fila.cells[1].appendChild(yo);
+        }
+        const estado = document.createElement('span');
+        estado.className = `estado-usuario ${u.activo ? 'activo' : 'inactivo'}`;
+        estado.textContent = u.activo ? 'Activo' : 'Inactivo';
+        fila.insertCell().appendChild(estado);
+
+        const celda = fila.insertCell();
+        if (u.esYo) {
+          celda.textContent = '—';
+        } else {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `btn-tabla ${u.activo ? 'peligro' : 'exito'}`;
+          b.textContent = u.activo ? 'Desactivar' : 'Activar';
+          b.addEventListener('click', () => cambiarEstado(u));
+          celda.appendChild(b);
+        }
+      });
+      if (!visibles.length) {
+        const celda = tbody.insertRow().insertCell();
+        celda.colSpan = 8;
+        celda.textContent = 'No hay usuarios que coincidan con la búsqueda.';
+      }
+      const activos = usuarios.filter((u) => u.activo).length;
+      resumen.textContent = `${usuarios.length} usuario(s) registrados · ${activos} activo(s) · `
+        + `${usuarios.length - activos} inactivo(s). Mostrando ${visibles.length}.`;
+    }
+
+    async function cambiarEstado(u) {
+      const activar = !u.activo;
+      const ok = await confirmar(activar
+        ? `${u.nombre} podrá volver a iniciar sesión.`
+        : `${u.nombre} ya no podrá iniciar sesión hasta que lo vuelvas a activar.`, {
+        titulo: activar ? '¿Activar la cuenta?' : '¿Desactivar la cuenta?',
+        aceptar: activar ? 'Sí, activar' : 'Sí, desactivar'
+      });
+      if (!ok) return;
+      try {
+        const r = await Api.enviarJSON('usuarios.php', { usuario: u.usuario, activo: activar });
+        usuarios = r.usuarios;
+        pintar();
+        avisar(r.mensaje, 'ok', activar ? 'Cuenta activada' : 'Cuenta desactivada');
+      } catch (error) {
+        avisarError(error);
+      }
+    }
+
+    buscar.addEventListener('input', pintar);
+    filtro.addEventListener('change', pintar);
+    // Enter en la búsqueda no envía el formulario.
+    buscar.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+
+    // Se recarga la lista cada vez que se abre el apartado.
+    const cargar = () => Api.obtener('usuarios.php')
+      .then((r) => { usuarios = r.usuarios; pintar(); })
+      .catch(avisarErrorDeCarga);
+    const radio = $('#tab-usuarios');
+    if (radio) radio.addEventListener('change', () => { if (radio.checked) cargar(); });
+    cargar();
+  }
+
+  /* ===================================================================
+     7c. AVISO DE SESIÓN POR INACTIVIDAD
+     Un minuto antes de que la sesión se cierre por inactividad aparece
+     una alerta con cuenta regresiva y los botones "Seguir conectado" y
+     "Cerrar sesión". Mientras la persona usa la página (clics, teclado),
+     la sesión se renueva sola en el servidor.
+     =================================================================== */
+  function iniciarAvisoSesion(sesion) {
+    if (modoPublico || !sesion.inactividad) return;
+    const limiteMs = sesion.inactividad * 1000;
+    const avisoMs = CONFIG.avisoSesion * 1000;
+    let aviso = null;      // la alerta abierta (si hay)
+    let renovando = false;
+
+    // Pregunta a sesion.php: eso mismo renueva el tiempo de la sesión.
+    async function renovar() {
+      if (renovando) return;
+      renovando = true;
+      try {
+        const r = await fetch('sesion.php', { credentials: 'same-origin', cache: 'no-store' });
+        const datos = await r.json();
+        if (datos.estado !== 'ok') {
+          window.location.replace('login.html?motivo=' + encodeURIComponent(datos.estado));
+          return;
+        }
+        ultimoContactoServidor = Date.now();
+      } catch (e) {
+        /* sin conexión: se vuelve a intentar con la siguiente actividad */
+      } finally {
+        renovando = false;
+      }
+    }
+
+    // Actividad de la persona: renueva la sesión como máximo una vez por minuto.
+    const alUsar = () => {
+      if (!aviso && Date.now() - ultimoContactoServidor > 60000) renovar();
+    };
+    ['click', 'keydown', 'input', 'scroll', 'touchstart'].forEach((ev) =>
+      document.addEventListener(ev, alUsar, { passive: true, capture: true }));
+
+    function cerrarAviso() {
+      if (!aviso) return;
+      aviso.remove();
+      aviso = null;
+      if (!document.querySelector('.alerta-fondo')) document.body.classList.remove('alerta-abierta');
+    }
+
+    function mostrarAviso() {
+      Sonido.tocar('error');
+      aviso = document.createElement('div');
+      aviso.className = 'alerta-fondo alerta--confirmar';
+      aviso.innerHTML = `
+        <div class="alerta" role="alertdialog" aria-modal="true" aria-labelledby="avisoSesionTitulo" aria-describedby="avisoSesionTexto">
+          <div class="alerta__marca"><span aria-hidden="true">⚙</span> MecaGest</div>
+          <div class="alerta__icono" aria-hidden="true">⏱</div>
+          <h3 class="alerta__titulo" id="avisoSesionTitulo">¿Sigues ahí?</h3>
+          <p class="alerta__mensaje" id="avisoSesionTexto">Por inactividad, tu sesión se cerrará en
+            <span class="alerta__cuenta" aria-live="polite"></span></p>
+          <div class="alerta__botones">
+            <button type="button" class="alerta__cancelar">Cerrar sesión</button>
+            <button type="button" class="alerta__aceptar">Seguir conectado</button>
+          </div>
+        </div>`;
+      $('.alerta__aceptar', aviso).addEventListener('click', async () => {
+        cerrarAviso();
+        await renovar();
+        Sonido.tocar('ok');
+      });
+      $('.alerta__cancelar', aviso).addEventListener('click', () => {
+        const salir = $('.user-bar form');
+        if (salir) salir.submit();
+        else window.location.replace('login.html');
+      });
+      document.body.appendChild(aviso);
+      document.body.classList.add('alerta-abierta');
+      $('.alerta__aceptar', aviso).focus({ preventScroll: true });
+    }
+
+    setInterval(() => {
+      const restante = limiteMs - (Date.now() - ultimoContactoServidor);
+      if (restante <= 0) {
+        window.location.replace('login.html?motivo=inactividad');
+        return;
+      }
+      if (restante <= avisoMs) {
+        if (!aviso) mostrarAviso();
+        const segundos = Math.ceil(restante / 1000);
+        $('.alerta__cuenta', aviso).textContent = `${segundos} segundo${segundos === 1 ? '' : 's'}`;
+      } else if (aviso) {
+        cerrarAviso(); // la sesión se renovó en otra parte (por ejemplo, otra pestaña no; una petición sí)
+      }
+    }, 1000);
+  }
+
+  /* ===================================================================
      8. FORMULARIO CONTENEDOR
      Mis Citas, Cuenta, Agendar, Herramientas y Ajustes (los que permita el
      perfil) están dentro de un
@@ -1613,6 +2357,7 @@
     const form = $('main form:not(#registro)');
     if (!form) return;
 
+    form.noValidate = true; // sin burbujas de validación del navegador
     form.addEventListener('submit', (e) => e.preventDefault());
 
     form.addEventListener('keydown', (e) => {
@@ -1645,7 +2390,9 @@
       ['Mis Citas', iniciarCitas],
       ['Agendar Cita', iniciarAgendar],
       ['Herramientas', iniciarHerramientas],
-      ['Mi Cuenta', iniciarCuenta]
+      ['Mi Cuenta', iniciarCuenta],
+      ['Usuarios', iniciarUsuarios],
+      ['Aviso de sesión', () => iniciarAvisoSesion(sesion)]
     ];
     modulos.forEach(([nombre, funcion]) => {
       try {

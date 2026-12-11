@@ -24,6 +24,8 @@ CREATE DATABASE IF NOT EXISTS mecagest
 USE mecagest;
 
 -- Se borran en orden inverso por las llaves foráneas.
+DROP TABLE IF EXISTS intentos_acceso;
+DROP TABLE IF EXISTS facturacion;
 DROP TABLE IF EXISTS herramientas_solicitadas;
 DROP TABLE IF EXISTS solicitudes_registro;
 DROP TABLE IF EXISTS cuentas;
@@ -78,9 +80,12 @@ CREATE TABLE solicitudes_registro (
   codigo_postal     CHAR(5)      NOT NULL,
   estatus           ENUM('pendiente', 'aprobada', 'rechazada') NOT NULL DEFAULT 'pendiente',
   registrado_por    VARCHAR(50)  NOT NULL,
+  ip                VARCHAR(45)  NULL,     -- desde dónde se registró (límite de registros por hora)
   creado            TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_solicitudes_usuario (usuario),
+  UNIQUE KEY uk_solicitudes_email (email),   -- no se repiten correos
+  KEY ix_solicitudes_ip (ip, creado),
   CONSTRAINT fk_solicitudes_registrado_por
     FOREIGN KEY (registrado_por) REFERENCES usuarios (usuario)
     ON UPDATE CASCADE
@@ -126,7 +131,41 @@ CREATE TABLE cuentas (
   constancia_kb      INT UNSIGNED NULL,
   actualizado        TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (usuario),
+  UNIQUE KEY uk_cuentas_rfc (rfc),           -- un RFC no puede ser de dos usuarios
   CONSTRAINT fk_cuentas_usuario
     FOREIGN KEY (usuario) REFERENCES usuarios (usuario)
     ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- Datos de facturación (opcionales) capturados al final del Registro.
+-- ---------------------------------------------------------------------
+CREATE TABLE facturacion (
+  usuario        VARCHAR(50)  NOT NULL,
+  rfc            VARCHAR(13)  NOT NULL,
+  razon_social   VARCHAR(120) NOT NULL,
+  regimen_fiscal CHAR(3)      NOT NULL,   -- clave del SAT (605, 612, 626, 601, 616)
+  uso_cfdi       CHAR(3)      NOT NULL,   -- clave del SAT (G01, G03, S01)
+  codigo_postal  CHAR(5)      NOT NULL,
+  correo         VARCHAR(150) NOT NULL,
+  creado         TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (usuario),
+  CONSTRAINT fk_facturacion_usuario
+    FOREIGN KEY (usuario) REFERENCES usuarios (usuario)
+    ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- Intentos y límites guardados en el servidor (no en el navegador):
+--   login:u:<usuario>      intentos fallidos de un usuario
+--   login:ip:<ip>          intentos fallidos desde una misma IP
+--   registro:ip:<ip>       cuentas creadas desde una misma IP por hora
+--   recuperar:u:<usuario>  intentos de recuperar contraseña
+-- ---------------------------------------------------------------------
+CREATE TABLE intentos_acceso (
+  clave            VARCHAR(190) NOT NULL,
+  intentos         INT UNSIGNED NOT NULL DEFAULT 0,
+  bloqueado_hasta  INT UNSIGNED NOT NULL DEFAULT 0,   -- hora UNIX hasta la que sigue bloqueado
+  actualizado      INT UNSIGNED NOT NULL DEFAULT 0,   -- hora UNIX del último intento
+  PRIMARY KEY (clave)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -334,6 +334,56 @@
   text-decoration: underline;
 }
 
+/* ---------- ¿Olvidaste tu contraseña? ---------- */
+.forgot-link {
+  margin: 0.45rem 0 0;
+  text-align: right;
+  font-size: 0.85rem;
+}
+
+.forgot-link a {
+  font-weight: 600;
+  color: var(--accent-dark);
+  text-decoration: none;
+}
+
+.forgot-link a:hover,
+.forgot-link a:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* ---------- Recuperar contraseña: ayudas y errores de cada campo ---------- */
+.input-wrap input.con-boton {
+  padding-right: 5.2rem;
+}
+
+.field-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.field-error {
+  margin: 0.4rem 0 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--error);
+}
+
+.field-error::before {
+  content: "⚠ ";
+}
+
+.input-wrap input.invalido {
+  border-color: var(--error);
+  background: #fff8f7;
+}
+
+.input-wrap input.invalido:focus {
+  box-shadow: 0 0 0 4px rgba(180, 35, 24, 0.14);
+}
+
 /* ---------- Notas de seguridad ---------- */
 .security-notes {
   list-style: none;

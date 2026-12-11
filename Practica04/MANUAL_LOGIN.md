@@ -80,6 +80,13 @@ index.html ──► login.html ──(formulario POST)──► login.php
 | `registro.php` | Lógica | Guarda las solicitudes del formulario "Registro" (solo administrador). |
 | `herramientas.php` | Lógica | Guarda y lista las herramientas pedidas (solo administrador y gerente). |
 | `cuenta.php` | Lógica | Guarda la foto, el RFC y la constancia fiscal de cada usuario. |
+| `usuarios.php` | Lógica | Panel del administrador: lista de usuarios y activar / desactivar cuentas. |
+| `recuperar.php` | Lógica | Cambia la contraseña si usuario, correo y fecha de nacimiento coinciden. |
+| `recuperar.html` / `recuperar.js` | Diseño / Script | Pantalla "Olvidé mi contraseña". |
+| `includes/validaciones.php` | Lógica | Reglas compartidas: contraseña segura, correo, CP por estado, RFC, horario. |
+| `includes/limites.php` | Lógica | Intentos y bloqueos guardados en la base de datos (login, registro, recuperar). |
+| `styless/alertas.css` | Estilo | Alertas dentro de la página y errores debajo de cada campo. |
+| `styless/mejoras.css` | Estilo | Medidor de contraseña, facturación, inventario, panel de usuarios y aviso de sesión. |
 | `includes/conexion.php` | Lógica | Datos de conexión a MySQL (servidor, usuario `root`, base `mecagest`). |
 | `includes/permisos.php` | Lógica | Perfiles y los apartados que puede usar cada uno. |
 | `includes/api.php` | Lógica | Funciones comunes: revisar sesión, permiso y token CSRF; guardar archivos. |
@@ -129,6 +136,34 @@ y abre `http://localhost:8000/`.
 
 ---
 
+## 3.1 Mejoras de validación y seguridad
+
+> **Importante:** estas mejoras agregaron tablas y columnas. Si ya tenías la base importada,
+> **vuelve a importar `database/mecagest.sql`** en phpMyAdmin (se borran los datos de prueba
+> y se vuelven a crear los 3 usuarios).
+
+| # | Mejora | Cómo funciona |
+|---|--------|---------------|
+| 1 | Correo único | No se puede registrar un correo que ya existe (se revisa al escribirlo y en el servidor). |
+| 2 | Bloqueo del login en el servidor | Los intentos fallidos se guardan en la tabla `intentos_acceso`: 5 por usuario y 20 por computadora en 15 min. Borrar las cookies ya no lo quita. |
+| 3 | Límite para crear cuentas | Máximo 5 cuentas por hora desde la misma computadora (el administrador no tiene límite). |
+| 4 | Contraseña segura | Mínimo 8 caracteres con mayúscula, minúscula y número; no puede contener el usuario. Medidor de seguridad debajo del campo. |
+| 5 | Nombre y apellidos | De 2 a 40 letras. |
+| 6 | Dirección | Mínimo 10 caracteres y debe llevar número. |
+| 7 | Correo | Debe tener dominio completo (`ana@gmail.com`) y no deja escribir espacios. |
+| 8 | Horario de contacto | Entre 08:00 y 20:00 y con al menos 1 hora de rango. |
+| 9 | Título y género | "Sr." solo con Masculino; "Sra." y "Stra." solo con Femenino ("Prefiero no decirlo" acepta cualquiera). |
+| 10 | Código postal | En México debe corresponder al estado (por los 2 primeros dígitos, según SEPOMEX). |
+| 11 | RFC en Mi Cuenta | No se puede repetir entre usuarios y, si es de persona física, su fecha debe ser la de nacimiento. |
+| 12 | Herramientas | Botón **Eliminar** en cada fila y tope por inventario ("Disponibles en inventario: N"). |
+| 13 | Mensajes | Todos los avisos salen dentro de la página y los errores debajo de cada campo. |
+| 14 | Aviso de sesión | Un minuto antes de cerrarse por inactividad aparece "¿Sigues ahí?" con cuenta regresiva y el botón **Seguir conectado**. |
+| 15 | Panel de usuarios | Apartado **👥 Usuarios** (solo administrador): buscar, filtrar por perfil y activar o desactivar cuentas. |
+| 16 | Recuperar contraseña | Enlace **¿Olvidaste tu contraseña?** en el login. Se confirma usuario + correo + fecha de nacimiento. Solo funciona con cuentas creadas con el formulario de registro. |
+| + | Facturación (opcional) | Al final del registro, la casilla **"Deseo agregar mis datos de facturación"** pide RFC, razón social, régimen fiscal, uso del CFDI, código postal y correo. Si no se marca, no se piden. |
+
+---
+
 ## 4. Cómo agregar o cambiar un usuario
 
 Los usuarios están en la tabla **`usuarios`** de la base `mecagest`. Las contraseñas no se
@@ -163,7 +198,9 @@ guardan tal cual; se guarda su **hash** (un cifrado que no se puede revertir).
 | `usuarios` | Usuario, nombre, perfil (`rol`) y hash de la contraseña. |
 | `solicitudes_registro` | Lo capturado en "Registro" (contraseña con hash, estatus `pendiente`). |
 | `herramientas_solicitadas` | Cada herramienta o refacción pedida, la cantidad y quién la pidió. |
-| `cuentas` | RFC, foto de perfil y constancia fiscal de cada usuario. |
+| `cuentas` | RFC (único), foto de perfil y constancia fiscal de cada usuario. |
+| `facturacion` | Datos de facturación opcionales capturados en el registro. |
+| `intentos_acceso` | Intentos y bloqueos del login, del registro y de recuperar contraseña. |
 
 ---
 
@@ -300,6 +337,14 @@ después de cerrar sesión, `sesion.js` vuelve a revisar y manda al login.
 | Teléfono con menos o más de 10 dígitos | “Debe tener exactamente 10 dígitos” ✅ |
 | Fecha de nacimiento de un menor de edad | No deja avanzar del primer paso ✅ |
 | MySQL apagado | “No se pudo conectar con la base de datos” ✅ |
+| Registrar un correo que ya existe | “Ese correo ya está registrado” ✅ |
+| 5 contraseñas incorrectas y luego borrar cookies | Sigue bloqueado 5 minutos ✅ |
+| Contraseña `abcd1234` | Pide mayúscula, minúscula y número ✅ |
+| CP `01000` con estado Puebla | “No corresponde al estado de Puebla” ✅ |
+| Marcar facturación y enviar sin RFC | Marca los campos en rojo ✅ |
+| Recuperar contraseña con datos correctos | Cambia la contraseña y regresa al login ✅ |
+| Desactivar una cuenta desde Usuarios | Esa cuenta ya no puede entrar ✅ |
+| Pedir más piezas de las que hay en inventario | “Solo quedan N en el inventario” ✅ |
 | 5 intentos fallidos | Bloqueo de 5 minutos ✅ |
 | Usuario y contraseña correctos | Entra a la página principal ✅ |
 | Enviar el formulario sin token CSRF | “El formulario caducó” ✅ |
