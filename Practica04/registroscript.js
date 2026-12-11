@@ -1754,7 +1754,7 @@
         );
         if (nueva === null) return;
         cuerpo.fecha_hora = nueva.trim();
-      } else if (accion === 'cancelar' && !(await confirmar(`Se cancelará la cita del ${textoFechaHora(c.fechaHora)}.`,
+      } else if (accion === 'cancelar' && !(await confirmar(`La cita del ${textoFechaHora(c.fechaHora)} quedará cancelada`,
         { titulo: '¿Cancelar la cita?', aceptar: 'Sí, cancelar' }))) {
         return;
       } else if (accion === 'atender' && !(await confirmar('La cita se marcará como atendida.',
